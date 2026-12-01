@@ -1112,8 +1112,9 @@
           </div>
 
           <div class="form-group col-3">
-            <label>CNPJ da Empresa</label>
-            <input type="text" id="pj-cnpj" class="form-control mono" placeholder="" maxlength="18">
+            <label>CNPJ da Empresa (14 Dígitos) <span class="required">*</span></label>
+            <input type="text" id="pj-cnpj" required class="form-control mono" placeholder="00.000.000/0000-00" maxlength="18" oninput="formatarCnpjRealTime(this)" onblur="validarCnpjInput(this)">
+            <div id="cnpj-error-msg" class="field-error-msg">CNPJ obrigatório e inválido perante o cálculo oficial da Receita Federal.</div>
           </div>
 
           <div class="form-group col-3">
@@ -2064,6 +2065,51 @@
       return valido;
     }
 
+    function validarCNPJOficial(rawCnpj) {
+      const cnpj = String(rawCnpj || '').replace(/\D/g, '');
+      if (cnpj.length !== 14) return false;
+      if (/^(\d)\1{13}$/.test(cnpj)) return false;
+      let tamanho = cnpj.length - 2;
+      let numeros = cnpj.substring(0, tamanho);
+      const digitos = cnpj.substring(tamanho);
+      let soma = 0;
+      let pos = tamanho - 7;
+      for (let i = tamanho; i >= 1; i--) {
+        soma += parseInt(numeros.charAt(tamanho - i), 10) * pos--;
+        if (pos < 2) pos = 9;
+      }
+      let resultado = soma % 11 < 2 ? 0 : 11 - (soma % 11);
+      if (resultado !== parseInt(digitos.charAt(0), 10)) return false;
+      tamanho = tamanho + 1;
+      numeros = cnpj.substring(0, tamanho);
+      soma = 0;
+      pos = tamanho - 7;
+      for (let i = tamanho; i >= 1; i--) {
+        soma += parseInt(numeros.charAt(tamanho - i), 10) * pos--;
+        if (pos < 2) pos = 9;
+      }
+      resultado = soma % 11 < 2 ? 0 : 11 - (soma % 11);
+      return resultado === parseInt(digitos.charAt(1), 10);
+    }
+
+    function formatarCnpjRealTime(el) {
+      if (!el) return;
+      let v = el.value.replace(/\D/g, '').slice(0, 14);
+      v = v.replace(/^(\d{2})(\d)/, '$1.$2');
+      v = v.replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3');
+      v = v.replace(/\.(\d{3})(\d)/, '.$1/$2');
+      v = v.replace(/(\d{4})(\d)/, '$1-$2');
+      el.value = v;
+      if (v.replace(/\D/g, '').length === 14) validarCnpjInput(el);
+    }
+
+    function validarCnpjInput(el) {
+      const errEl = document.getElementById('cnpj-error-msg');
+      const valido = validarCNPJOficial(el?.value);
+      marcarCampoStatus(el, errEl, valido);
+      return valido;
+    }
+
     function validarEmailInput(el) {
       const errEl = document.getElementById('email-error-msg');
       const valido = validarEmail(el.value);
@@ -2217,9 +2263,10 @@
 
       const elVal = id => document.getElementById(id)?.value?.trim() || '';
 
-      // Executa bateria de validações essenciais
+      // Executa bateria de validações essenciais (CPF e CNPJ válidos são 100% obrigatórios)
       const nomeValido = validarNomeInput(document.getElementById('titular-nome'));
       const cpfValido = validarCpfInput(document.getElementById('titular-cpf'));
+      const cnpjValido = validarCnpjInput(document.getElementById('pj-cnpj'));
       const nascValido = validarNascInput(document.getElementById('titular-nasc'));
       const celularValido = validarCelularInput(document.getElementById('contato-celular'));
       const emailValido = validarEmailInput(document.getElementById('contato-email'));
@@ -2234,11 +2281,12 @@
       const cargoValido = !!elVal('prof-cargo');
       const rendaValida = !!elVal('prof-renda-mensal');
 
-      if (!nomeValido || !cpfValido || !nascValido || !maeValida || !celularValido || !emailValido || !cepValido || !ruaValida || !numValido || !bairroValido || !cidadeValida || !ufValida || !cargoValido || !rendaValida) {
+      if (!nomeValido || !cpfValido || !cnpjValido || !nascValido || !maeValida || !celularValido || !emailValido || !cepValido || !ruaValida || !numValido || !bairroValido || !cidadeValida || !ufValida || !cargoValido || !rendaValida) {
         // Encontra o primeiro campo inválido para rolar até ele
         const campos = [
           { ok: nomeValido, id: 'titular-nome', msg: 'Nome Completo do Titular é obrigatório (ao menos 2 palavras).' },
           { ok: cpfValido, id: 'titular-cpf', msg: 'CPF informado é inválido perante o algoritmo oficial da Receita.' },
+          { ok: cnpjValido, id: 'pj-cnpj', msg: 'CNPJ da empresa é obrigatório e deve ser válido perante a Receita Federal (14 dígitos).' },
           { ok: nascValido, id: 'titular-nasc', msg: 'Data de Nascimento inválida (formato DD/MM/AAAA e maior de 18 anos).' },
           { ok: maeValida, id: 'titular-mae', msg: 'Nome Completo da Mãe é essencial para identificação civil.' },
           { ok: cepValido, id: 'end-cep', msg: 'CEP deve conter exatamente 8 dígitos.' },

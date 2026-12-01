@@ -1,4 +1,4 @@
-import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } from '@whiskeysockets/baileys';
+import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -40,7 +40,8 @@ let isPollingAws = false;
 let lastDispatches = [];
 let pendingLeadsMap = new Map(); // id -> lead data
 let latestPendingLead = null;
-const clientStageMap = new Map(); // sender/phone -> 'CONSENT' | 'SERASA' | 'BOAVISTA' | 'QUOD' | 'PLANILHA' | 'DONE'
+const clientStageMap = new Map(); // sender/phone -> 'TARIFA_800' | 'ENQUETE_BIROS' | 'AGUARDANDO_SENHAS' | 'DONE'
+const pollMetaMap = new Map(); // pollMsgId -> { sender, senderDigits, pushName, message }
 const questaoHandoffQueue = []; // Pacotes estruturados coletados pela Mica prontos para o Questão
 
 // Garante diretórios separados (AUTH_DIR isolado de DATA_DIR para nunca perder histórico/cache em relogin)
@@ -144,7 +145,7 @@ function getClientStage(sender, senderDigits) {
       if (k.includes(last8)) return v;
     }
   }
-  return 'CONSENT';
+  return 'TARIFA_800';
 }
 
 function setClientStage(sender, senderDigits, stage) {
@@ -165,10 +166,82 @@ function resetClientStageForPhone(digits) {
     }
   }
   if (clean) {
-    clientStageMap.set(clean, 'CONSENT');
-    clientStageMap.set(`${clean}@s.whatsapp.net`, 'CONSENT');
+    clientStageMap.set(clean, 'TARIFA_800');
+    clientStageMap.set(`${clean}@s.whatsapp.net`, 'TARIFA_800');
   }
   saveSessionsCache();
+}
+
+// Helper: envia links apenas dos birôs que faltam + aviso obrigatório de senhas
+async function enviarLinksFaltantesEAvisoSenhas(sender, senderDigits, pushName, selecionados) {
+  const selLower = (selecionados || []).map(s => String(s).toLowerCase());
+  const temSerasa = selLower.some(s => s.includes('serasa') || s.includes('todos') || s === '1');
+  const temBoaVista = selLower.some(s => s.includes('boa vista') || s.includes('boavista') || s.includes('consumidor') || s.includes('todos') || s === '2');
+  const temQuod = selLower.some(s => s.includes('quod') || s.includes('todos') || s === '3');
+
+  const faltantes = [];
+  if (!temSerasa) faltantes.push('🔷 *Serasa:* https://www.serasa.com.br/');
+  if (!temBoaVista) faltantes.push('🔶 *Boa Vista (Consumidor Positivo):* https://app.consumidorpositivo.com.br/inicio');
+  if (!temQuod) faltantes.push('🟣 *Quod:* https://consumidor.quod.com.br/');
+
+  setClientStage(sender, senderDigits, 'AGUARDANDO_SENHAS');
+  writeMicaLog(`📋 [ENQUETE BIRÔS] ${pushName} marcou [${selecionados.join(', ')}] | Faltantes: ${faltantes.length}`);
+
+  let msgTexto = '';
+  if (faltantes.length > 0) {
+    msgTexto =
+`✅ *Recebido, ${pushName}!*
+
+Para completarmos os 3 birôs oficiais, acesse e faça o seu cadastro nos portais que ainda faltam abaixo:
+
+${faltantes.join('\n')}
+
+🔐 *IMPORTANTE:* As *senhas de acesso* desses birôs são *necessárias para continuarmos* a auditoria pericial do seu dossiê.
+
+Assim que finalizar o(s) cadastro(s) e estiver com as senhas em mãos, responda diretamente:
+👉 *[ SIM ]* para receber a Planilha Oficial de Cadastro`;
+  } else {
+    msgTexto =
+`✅ *Excelente, ${pushName}!* Você já possui cadastro ativo nos 3 birôs (Serasa, Boa Vista e Quod).
+
+🔐 *IMPORTANTE:* As *senhas de acesso* dos birôs são *necessárias para continuarmos* a auditoria pericial do seu dossiê.
+
+Você já está com as senhas em mãos para preencher a planilha?
+Responda diretamente:
+👉 *[ SIM ]* para receber a Planilha Oficial de Cadastro`;
+  }
+
+  await sock.sendMessage(sender, { text: msgTexto });
+}
+
+// Helper: salva automaticamente o cliente na aba "Clientes Novos" do Painel Mourato (AWS)
+async function registrarClienteNovoPainelMourato(leadData) {
+  try {
+    await fetch(AWS_LEADS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nome: leadData.nome || 'Cliente WhatsApp',
+        empresa: leadData.empresa || 'Cadastro via Mica WhatsApp',
+        telefone: leadData.telefone || '',
+        email: leadData.email || 'pendente@mouratoassociados.com.br',
+        cnpj: leadData.cnpj || '',
+        cpf: leadData.cpf || '',
+        pratica: 'cliente_novo',
+        status: 'cliente_novo',
+        contexto: JSON.stringify({
+          protocolo: leadData.protocolo || `MA-WA-${Date.now().toString().slice(-6)}`,
+          tarifa_800_aceita: true,
+          senhas_confirmadas: true,
+          destino_painel: 'Clientes Novos',
+          origem: 'Mica WhatsApp v4.0'
+        })
+      })
+    });
+    writeMicaLog(`☁️ [PAINEL MOURATO - CLIENTES NOVOS] Cliente ${leadData.nome} salvo na nuvem com sucesso!`);
+  } catch (e) {
+    writeMicaLog(`⚠️ [PAINEL MOURATO] Falha ao sincronizar Cliente Novo na AWS: ${e.message}`);
+  }
 }
 
 console.log('====================================================');
@@ -276,19 +349,21 @@ async function dispatchAlertToWhatsApp(lead, source = 'NUVEM_AWS') {
   if (lead.id) pendingLeadsMap.set(String(lead.id), lead);
   pendingLeadsMap.set(leadProto, lead);
 
-  // CRÍTICO: Limpa qualquer estágio antigo (inclusive @s.whatsapp.net / @lid) para reiniciar do CONSENT
+  // CRÍTICO: Limpa qualquer estágio antigo para reiniciar na Etapa 1 (TARIFA_800)
   resetClientStageForPhone(clientDigits);
 
-  const clientWelcomeMsg = 
+  const clientWelcomeMsg =
 `Olá, *${(lead.nome || 'Cliente').trim()}*! Aqui é a *Mica*, secretária executiva da *Mourato & Associados*. 👩‍💼
 
-Recebemos a sua solicitação para a empresa *${(lead.empresa || 'Empresa').trim()}* com sucesso!
+Recebemos a sua solicitação para a empresa *${(lead.empresa || 'Empresa').trim()}*!
 📋 *Protocolo Oficial:* ${leadProto}
 
-Para darmos continuidade imediata ao seu atendimento e à estruturação de crédito, você autoriza o nosso departamento pericial a realizar as consultas cadastrais públicas da sua empresa (Receita Federal, certidões e regularidade)?
+Antes de iniciarmos o seu atendimento, informamos com transparência o nosso padrão normal:
+💼 *Consultas Periciais e Dossiê Completo (PF/PJ):* possuem tarifa técnica padrão de *R$ 800,00 (oitocentos reais)*, paga *somente após a conclusão integral das avaliações*.
 
-Responda diretamente com:
-👉 *[ SIM ]* para autorizar e avançar
+Você concorda para prosseguirmos com o questionário dos birôs de crédito?
+Responda diretamente:
+👉 *[ SIM ]* para concordar e avançar
 👉 *[ NÃO ]* para encerrar`;
 
   try {
@@ -299,7 +374,7 @@ Responda diretamente com:
         clientJid = checkCli[0].jid;
       }
     } catch (_) {}
-    clientStageMap.set(clientJid, 'CONSENT');
+    setClientStage(clientJid, clientDigits, 'TARIFA_800');
     await sock.sendMessage(clientJid, { text: clientWelcomeMsg });
     anySuccess = true;
     dispatchRecord.results.push({ target: clientDigits, jid: clientJid, status: 'sent_welcome' });
@@ -676,6 +751,27 @@ async function connectToWhatsApp() {
 
   sock.ev.on('creds.update', saveCreds);
 
+  // Escuta votos na Enquete Nativa do WhatsApp (caixas clicáveis dos birôs de crédito)
+  sock.ev.on('messages.update', async (updates) => {
+    for (const { key, update } of updates) {
+      if (!update?.pollUpdates || !key?.id) continue;
+      const meta = pollMetaMap.get(key.id);
+      if (!meta) continue;
+      try {
+        const votes = getAggregateVotesInPollMessage({
+          message: meta.message,
+          pollUpdates: update.pollUpdates,
+        });
+        const marcados = votes.filter(v => Array.isArray(v.voters) && v.voters.length > 0).map(v => v.name);
+        if (marcados.length > 0 && getClientStage(meta.sender, meta.senderDigits) === 'ENQUETE_BIROS') {
+          await enviarLinksFaltantesEAvisoSenhas(meta.sender, meta.senderDigits, meta.pushName, marcados);
+        }
+      } catch (errPoll) {
+        writeMicaLog(`⚠️ [ENQUETE POLL] Erro ao decodificar voto: ${errPoll.message}`);
+      }
+    }
+  });
+
   // Escuta mensagens recebidas no WhatsApp da Mica (somente tempo real notify + deduplicação anti-pulo de etapa)
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return; // Ignora replays históricos (append) que faziam pular etapas
@@ -798,335 +894,141 @@ async function connectToWhatsApp() {
         });
       }
 
-      // 3. MENSAGEM VINDA DE CLIENTE / TERCEIRO (MÁQUINA DE ESTADOS SEQUENCIAL DOS BIRÔS):
+      // 3. MENSAGEM VINDA DE CLIENTE / TERCEIRO (MODELO FINAL MICA v4.0 — 4 ETAPAS):
       const cleanClientText = text.trim().toUpperCase();
       let currentStage = getClientStage(sender, senderDigits);
 
       writeMicaLog(`📩 [ETAPA CLIENTE: ${currentStage}] ${pushName} (${sender}): "${text}"`);
 
-      const isSim = /^(SIM|S|YES|OK|AUTORIZO|CONFIRMO|CADASTRADO|CONCLUIDO|CONCLUÍDO|PRONTO)$/i.test(cleanClientText) || cleanClientText.startsWith('SIM');
+      const isSim = /^(SIM|S|YES|OK|AUTORIZO|CONFIRMO|CONCORDO|CADASTRADO|CONCLUIDO|CONCLUÍDO|PRONTO|TENHO|JA TENHO|JÁ TENHO)$/i.test(cleanClientText) || cleanClientText.startsWith('SIM');
       const isNao = /^(NAO|NÃO|N|NO|RECUSO|CANCELAR)$/i.test(cleanClientText) || cleanClientText.startsWith('NÃO') || cleanClientText.startsWith('NAO');
 
-      // FLUXO ETAPA 0: CONSENTIMENTO INICIAL LGPD -> AVISO DE CUSTO PERICIAL (R$ 800,00 PÓS-AVALIAÇÃO)
-      if (currentStage === 'CONSENT') {
+      // ETAPA 1: TARIFA PADRÃO DE R$ 800,00 (SIM ou NÃO) -> ENVIA ENQUETE COM CAIXAS DOS BIRÔS
+      if (currentStage === 'TARIFA_800' || currentStage === 'CONSENT' || currentStage === 'TAXA_DOSSIE') {
         if (isSim) {
-          setClientStage(sender, senderDigits, 'TAXA_DOSSIE');
-          writeMicaLog(`⚡ [CONSENTIMENTO CLIENTE] ${pushName} autorizou o primeiro contato! Enviando ciência do custo pericial (R$ 800,00 pós-avaliação).`);
+          setClientStage(sender, senderDigits, 'ENQUETE_BIROS');
+          writeMicaLog(`✅ [TARIFA R$ 800 ACEITA] ${pushName} concordou! Enviando Enquete com caixas dos birôs.`);
 
-          const taxaDossieMsg =
-`✅ *Autorização Recebida!*
-
-Antes de iniciarmos o envio dos links oficiais dos birôs e a abertura do dossiê, informamos com total transparência:
-
-💼 *Honorário Técnico de Perícia & Dossiê Completo:*
-As consultas periciais aprofundadas e a emissão do *Dossiê Pericial Completo (PF/PJ)* possuem um custo técnico de *R$ 800,00 (oitocentos reais)*.
-
-🛡️ *Garantia de Transparência (Zero Pagamento Antecipado):*
-Este valor é pago *SOMENTE após a conclusão integral de todas as avaliações e da perícia completa* — nada é cobrado antecipadamente.
-
-Você confirma estar ciente e de acordo para iniciarmos o envio dos links oficiais?
-Responda diretamente:
-👉 *[ SIM ]* para confirmar e receber os links
-👉 *[ NÃO ]* para encerrar o atendimento`;
-
-          await sock.sendMessage(sender, { text: taxaDossieMsg });
-          continue;
-        } else if (isNao) {
-          await sock.sendMessage(sender, { text: 'Agradecemos o seu retorno. Por respeito à sua privacidade e às diretrizes da LGPD, seu protocolo foi encerrado. Tenha um excelente dia!' });
-          continue;
-        } else {
-          await sock.sendMessage(sender, {
-            text: `Por favor, responda diretamente:\n👉 *[ SIM ]* para autorizar e prosseguir\n👉 *[ NÃO ]* para encerrar o protocolo`
-          });
-          continue;
-        }
-      }
-
-      // FLUXO ETAPA 0.5: CONFIRMAÇÃO DA CIÊNCIA DO CUSTO PERICIAL (R$ 800,00 PÓS-AVALIAÇÃO) -> INÍCIO DOS LINKS (SERASA)
-      if (currentStage === 'TAXA_DOSSIE') {
-        if (isSim) {
-          setClientStage(sender, senderDigits, 'SERASA');
-          writeMicaLog(`✅ [CIÊNCIA R$ 800,00 CONFIRMADA] ${pushName} concordou com o custo pericial pós-avaliação! Iniciando envio dos links (SERASA).`);
-
-          const serasaMsg = 
-`✅ *Ciência e Concordância Confirmadas com Sucesso!*
-
-O departamento pericial da *Mourato & Associados* já iniciou o seu dossiê. Vamos aos links oficiais:
-
-🔷 *Etapa 1 de 3 — Birô SERASA:*
-Acesse o portal oficial do Serasa para login ou cadastro:
-👉 https://www.serasa.com.br/
-
-Você já possui cadastro ativo ou concluiu o login no Serasa?
-Responda diretamente:
-👉 *[ SIM ]* para prosseguir
-👉 *[ NÃO ]* caso ainda não tenha cadastro`;
-
-          await sock.sendMessage(sender, { text: serasaMsg });
-
-          // Salva pacote com consentimento + aceite da taxa de R$ 800,00 para o Questão e aciona Alfred se houver CNPJ real
-          try {
-            const currentLead = latestPendingLead || {};
-            const proto = currentLead.protocolo || `MA-WA-${senderDigits.slice(-6)}`;
-            const cnpjToProcess = (currentLead.cnpj || '').replace(/\D/g, '');
-            enqueueForQuestao({
-              protocolo: proto,
-              nome: pushName || currentLead.nome || 'Cliente',
-              empresa: currentLead.empresa || '',
-              cnpj: cnpjToProcess.length === 14 ? cnpjToProcess : '',
-              cpf: (currentLead.cpf || '').replace(/\D/g, ''),
-              telefone: senderDigits || currentLead.telefone || '',
-              email: currentLead.email || '',
-              consentimento_lgpd: true,
-              aceite_taxa_pericia_800: true,
-              condicao_pagamento_taxa: 'PAGO_SOMENTE_APOS_AVALIACOES_COMPLETAS',
-              etapa_mica: 'SERASA',
-              origem: 'WHATSAPP_ACEITE_TAXA_800'
-            });
-            if (cnpjToProcess.length === 14) {
-              fetch(`${ALFRED_CIO_URL}/api/pipeline/process`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  cnpj: cnpjToProcess,
-                  telefone: senderDigits || currentLead.telefone || '',
-                  email: currentLead.email || '',
-                  nome_contato: pushName || currentLead.nome || 'Cliente',
-                  simular_consentimento_imediato: true
-                })
-              }).then(r => r.json()).then(async res => {
-                writeMicaLog(`🚀 [ESTEIRA DISPARADA COM SUCESSO] Parecer: ${res?.recomendacao_alfred} | Score: ${res?.score_viabilidade}`);
-              }).catch(e => {
-                writeMicaLog(`ℹ️ [HANDOFF] Pacote salvo em /api/mica/questao-ready (Alfred local: ${e.message})`);
-              });
+          const pollMsg = await sock.sendMessage(sender, {
+            poll: {
+              name: '📋 Quais birôs de crédito você JÁ possui cadastro ativo? (Marque as caixas abaixo)',
+              values: [
+                'Serasa',
+                'Boa Vista (Consumidor Positivo)',
+                'Quod',
+                'Ainda não tenho cadastro em nenhum'
+              ],
+              selectableCount: 0
             }
-          } catch (_) {}
+          });
+          if (pollMsg?.key?.id) {
+            pollMetaMap.set(pollMsg.key.id, {
+              sender,
+              senderDigits,
+              pushName,
+              message: pollMsg.message
+            });
+            msgStore.set(pollMsg.key.id, pollMsg);
+          }
+
+          await sock.sendMessage(sender, {
+            text: `Marque nas caixas acima em quais birôs você já tem cadastro _(ou responda aqui: Serasa, Boa Vista, Quod, Todos ou Nenhum)_.`
+          });
           continue;
         } else if (isNao) {
-          setClientStage(sender, senderDigits, 'CONSENT');
-          writeMicaLog(`🚫 [TAXA R$ 800,00 RECUSADA] ${pushName} optou por encerrar antes do envio dos links.`);
-          await sock.sendMessage(sender, { text: 'Compreendemos perfeitamente. Seu protocolo foi encerrado sem nenhum custo ou compromisso. Caso decida retomar futuramente, a *Mourato & Associados* estará à disposição!' });
+          await sock.sendMessage(sender, {
+            text: 'Compreendemos perfeitamente. Seu protocolo foi encerrado sem nenhum custo ou compromisso. A *Mourato & Associados* permanece à disposição!'
+          });
           continue;
         } else {
           await sock.sendMessage(sender, {
-            text: `Por favor, confirme se está de acordo com o custo técnico de *R$ 800,00* (pago somente após a conclusão completa das avaliações) para iniciarmos o envio dos links:\n👉 *[ SIM ]* para confirmar e iniciar\n👉 *[ NÃO ]* para encerrar`
+            text: `💼 As consultas periciais e o dossiê completo possuem tarifa padrão de *R$ 800,00* (paga somente após a conclusão das avaliações).\n\nVocê concorda para prosseguirmos?\n👉 *[ SIM ]* para concordar e receber o questionário\n👉 *[ NÃO ]* para encerrar`
           });
           continue;
         }
       }
 
-      // FLUXO ETAPA 1: BIRÔ SERASA
-      if (currentStage === 'SERASA') {
-        if (isSim) {
-          setClientStage(sender, senderDigits, 'BOAVISTA');
-          writeMicaLog(`⚡ [ONBOARDING] Serasa validado por ${pushName}! Avançando para BOA VISTA.`);
+      // ETAPA 2: RESPOSTA DO QUESTIONÁRIO DOS BIRÔS (POR ENQUETE OU TEXTO) -> LINKS FALTANTES + AVISO DE SENHAS
+      if (currentStage === 'ENQUETE_BIROS') {
+        const lowerTxt = text.toLowerCase();
+        const marcadosTexto = [];
+        if (lowerTxt.includes('todos') || lowerTxt.includes('os 3') || lowerTxt.includes('os tres') || lowerTxt.includes('os três')) {
+          marcadosTexto.push('Serasa', 'Boa Vista (Consumidor Positivo)', 'Quod');
+        } else {
+          if (lowerTxt.includes('serasa') || /\b1\b/.test(lowerTxt)) marcadosTexto.push('Serasa');
+          if (lowerTxt.includes('boa vista') || lowerTxt.includes('boavista') || lowerTxt.includes('consumidor') || /\b2\b/.test(lowerTxt)) marcadosTexto.push('Boa Vista (Consumidor Positivo)');
+          if (lowerTxt.includes('quod') || /\b3\b/.test(lowerTxt)) marcadosTexto.push('Quod');
+          if (lowerTxt.includes('nenhum') || isNao || /\b4\b/.test(lowerTxt)) marcadosTexto.push('Nenhum');
+        }
 
-          const boaVistaMsg = 
-`✅ *Excelente! Serasa confirmado com sucesso.*
-
-🔶 *Etapa 2 de 3 — Birô BOA VISTA (Consumidor Positivo):*
-Acesse o link oficial da Boa Vista:
-👉 https://app.consumidorpositivo.com.br/inicio
-
-Você já possui cadastro ativo ou concluiu o login na Boa Vista?
-Responda diretamente:
-👉 *[ SIM ]* para prosseguir
-👉 *[ NÃO ]* caso ainda não tenha cadastro`;
-
-          await sock.sendMessage(sender, { text: boaVistaMsg });
-          continue;
-        } else if (isNao) {
-          const orientacaoSerasa = 
-`Para dar continuidade ao processo de estruturação de crédito, é fundamental que você realize o seu cadastro no Serasa:
-👉 https://www.serasa.com.br/
-
-Assim que concluir o seu cadastro, responda *[ SIM ]* aqui para podermos prosseguir!`;
-          await sock.sendMessage(sender, { text: orientacaoSerasa });
+        if (marcadosTexto.length > 0) {
+          await enviarLinksFaltantesEAvisoSenhas(sender, senderDigits, pushName, marcadosTexto);
           continue;
         } else {
           await sock.sendMessage(sender, {
-            text: `Por favor, confirme sobre o Serasa:\n👉 *[ SIM ]* para prosseguir\n👉 *[ NÃO ]* para receber orientações de cadastro`
+            text: `Por favor, marque as caixas na enquete acima ou responda quais birôs você já possui cadastro (*Serasa*, *Boa Vista*, *Quod*, *Todos* ou *Nenhum*).`
           });
           continue;
         }
       }
 
-      // FLUXO ETAPA 2: BIRÔ BOA VISTA
-      if (currentStage === 'BOAVISTA') {
-        if (isSim) {
-          setClientStage(sender, senderDigits, 'QUOD');
-          writeMicaLog(`⚡ [ONBOARDING] Boa Vista validada por ${pushName}! Avançando para QUOD.`);
-
-          const quodMsg = 
-`✅ *Perfeito! Boa Vista confirmada com sucesso.*
-
-🟣 *Etapa 3 de 3 — Birô QUOD:*
-Acesse o portal oficial do Consumidor Quod:
-👉 https://consumidor.quod.com.br/
-
-Você já possui cadastro ativo ou concluiu o login na Quod?
-Responda diretamente:
-👉 *[ SIM ]* para prosseguir e finalizar os birôs
-👉 *[ NÃO ]* caso ainda não tenha cadastro`;
-
-          await sock.sendMessage(sender, { text: quodMsg });
-          continue;
-        } else if (isNao) {
-          const orientacaoBoaVista = 
-`Para dar continuidade ao processo de estruturação de crédito, é fundamental que você realize o seu cadastro na Boa Vista:
-👉 https://app.consumidorpositivo.com.br/inicio
-
-Assim que concluir o seu cadastro, responda *[ SIM ]* aqui para podermos prosseguir!`;
-          await sock.sendMessage(sender, { text: orientacaoBoaVista });
-          continue;
-        } else {
-          await sock.sendMessage(sender, {
-            text: `Por favor, confirme sobre a Boa Vista:\n👉 *[ SIM ]* para prosseguir\n👉 *[ NÃO ]* para receber orientações de cadastro`
-          });
-          continue;
-        }
-      }
-
-      // FLUXO ETAPA 3: BIRÔ QUOD -> ENVIO DA PLANILHA OFICIAL (ETAPA 4)
-      if (currentStage === 'QUOD') {
-        if (isSim) {
-          setClientStage(sender, senderDigits, 'PLANILHA');
-          writeMicaLog(`🎉 [BIRÔS CONCLUÍDOS] Todos os 3 birôs validados por ${pushName}! Enviando Etapa 4 (Planilha Oficial).`);
-
-          const planilhaMsg = 
-`✅ *Perfeito! Os 3 birôs (Serasa, Boa Vista e Quod) foram confirmados com sucesso.*
-
-📊 *Etapa 4 de 4 — Planilha Oficial de Cadastro & Compliance:*
-Para formalizarmos o seu dossiê e darmos prosseguimento à estruturação pericial, acesse e preencha a nossa Planilha Oficial vinculada ao portal:
-
-👉 *[ PLANILHA DE CADASTRO OFICIAL ]*
-https://www.mouratoassociados.com.br/cadastro
-
-🔒 *Segurança Jurídica & Validação das Leis:*
-O preenchimento desta planilha é obrigatório para a formalização das garantias, qualificação cadastral e estrito cumprimento das normas vigentes de compliance da Mourato & Associados.
-
-Assim que você concluir o preenchimento da planilha no link acima, responda diretamente aqui:
-👉 *[ SIM ]* para confirmar a finalização do seu cadastro!`;
-
-          await sock.sendMessage(sender, { text: planilhaMsg });
-          continue;
-        } else if (isNao) {
-          const orientacaoQuod = 
-`Para darmos continuidade ao processo e liberar a planilha pericial da 4ª etapa, por favor acesse e realize seu cadastro na Quod:
-👉 https://consumidor.quod.com.br/
-
-Assim que concluir o seu cadastro, responda *[ SIM ]* aqui para podermos prosseguir e liberar a planilha de coleta!`;
-          await sock.sendMessage(sender, { text: orientacaoQuod });
-          continue;
-        } else {
-          await sock.sendMessage(sender, {
-            text: `Por favor, confirme sobre a Quod:
-👉 *[ SIM ]* para confirmar e avançar para a Planilha Oficial de Cadastro
-👉 *[ NÃO ]* para receber orientações de cadastro`
-          });
-          continue;
-        }
-      }
-
-      // FLUXO ETAPA 4: CONFIRMAÇÃO DA PLANILHA OFICIAL DE CADASTRO
-      if (currentStage === 'PLANILHA') {
+      // ETAPA 3: CONFIRMAÇÃO DAS SENHAS -> ENVIO DA PLANILHA OFICIAL (CPF + CNPJ OBRIGATÓRIOS) + AGRADECIMENTO + SALVAR CLIENTES NOVOS
+      if (currentStage === 'AGUARDANDO_SENHAS' || currentStage === 'SERASA' || currentStage === 'BOAVISTA' || currentStage === 'QUOD' || currentStage === 'PLANILHA') {
         if (isSim) {
           setClientStage(sender, senderDigits, 'DONE');
-          writeMicaLog(`🎉 [TODAS AS 4 ETAPAS CONFIRMADAS] ${pushName} confirmou os 3 birôs e a Planilha Oficial!`);
+          writeMicaLog(`🎉 [SENHAS CONFIRMADAS] ${pushName} confirmou que já possui as senhas! Enviando Planilha Oficial e salvando em Clientes Novos.`);
 
-          const encerramentoMsg = 
-`🎉 *Excelente! Todas as 4 confirmações foram concluídas com sucesso!*
+          const currentLead = latestPendingLead || {};
+          const proto = currentLead.protocolo || `MA-WA-${senderDigits.slice(-6)}`;
+          const cnpjToProcess = (currentLead.cnpj || '').replace(/\D/g, '');
+          const cpfToProcess = (currentLead.cpf || '').replace(/\D/g, '');
+          const planilhaLink = `https://www.mouratoassociados.com.br/cadastro?nome=${encodeURIComponent(pushName || currentLead.nome || '')}&telefone=${encodeURIComponent(senderDigits || '')}${cnpjToProcess ? `&cnpj=${cnpjToProcess}` : ''}`;
 
-🏛️ *Consulta Oficial do Banco Central (Bacen SCR):*
-Informamos que a nossa equipe técnica entrará em contato em breve para agendarmos um horário e realizarmos juntos o levantamento do seu relatório oficial SCR do Registrato Bacen.
+          const msgPlanilhaFinal =
+`✅ *Perfeito, ${pushName}!*
+
+Segue o link da nossa *Planilha Oficial de Cadastro* para você preencher seus dados e informar as senhas dos birôs:
+
+👉 *[ ACESSAR PLANILHA OFICIAL ]*
+${planilhaLink}
+
+⚠️ *Obrigatório na Planilha:* Informe um *CPF válido* e um *CNPJ válido* (os campos são validados automaticamente pela Receita Federal).
 
 🤝 *Agradecimento:*
-A *Mourato & Associados* agradece imensamente o seu contato e a sua confiança em nosso trabalho pericial. Tenha um excelente dia e estamos à sua inteira disposição!`;
+A *Mourato & Associados* agradece imensamente a sua confiança! Assim que concluir a planilha, seu dossiê entra automaticamente na nossa esteira pericial (Painel Mourato — Clientes Novos). Tenha um excelente dia!`;
 
-          await sock.sendMessage(sender, { text: encerramentoMsg });
+          await sock.sendMessage(sender, { text: msgPlanilhaFinal });
 
-          // Enfileira pacote 100% pronto para o Questão e dispara Alfred se houver CNPJ real de 14 dígitos
-          try {
-            const currentLead = latestPendingLead || {};
-            const proto = currentLead.protocolo || `MA-WA-${senderDigits.slice(-6)}`;
-            const cnpjToProcess = (currentLead.cnpj || '').replace(/\D/g, '');
+          // Salva automaticamente em Painel Mourato (Clientes Novos) + Fila do Questão
+          await registrarClienteNovoPainelMourato({
+            protocolo: proto,
+            nome: pushName || currentLead.nome || 'Cliente',
+            empresa: currentLead.empresa || '',
+            cnpj: cnpjToProcess,
+            cpf: cpfToProcess,
+            telefone: senderDigits || currentLead.telefone || '',
+            email: currentLead.email || ''
+          });
 
-            enqueueForQuestao({
-              protocolo: proto,
-              nome: pushName || currentLead.nome || 'Cliente',
-              empresa: currentLead.empresa || '',
-              cnpj: cnpjToProcess.length === 14 ? cnpjToProcess : '',
-              cpf: (currentLead.cpf || '').replace(/\D/g, ''),
-              telefone: senderDigits || currentLead.telefone || '',
-              email: currentLead.email || '',
-              consentimento_lgpd: true,
-              biros_confirmados: { serasa: true, boavista: true, quod: true, planilha: true },
-              etapa_mica: 'DONE',
-              status_questao: cnpjToProcess.length === 14 ? 'PRONTO_INVESTIGACAO_75_25' : 'AGUARDANDO_CNPJ_PLANILHA',
-              origem: 'WHATSAPP_ETAPA_4_CONCLUIDA'
-            });
-
-            if (cnpjToProcess.length === 14) {
-              fetch(`${ALFRED_CIO_URL}/api/pipeline/process`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  cnpj: cnpjToProcess,
-                  telefone: senderDigits || currentLead.telefone || '',
-                  email: currentLead.email || '',
-                  nome_contato: pushName || currentLead.nome || 'Cliente',
-                  simular_consentimento_imediato: true
-                })
-              }).then(r => r.json()).then(async res => {
-                writeMicaLog(`🚀 [QUESTÃO & ALFRED - ETAPA 4] Dossiê gerado! Parecer: ${res?.recomendacao_alfred} | Score: ${res?.score_viabilidade} | Pasta: ${res?.arquivos_gerados?.folder_path}`);
-
-                if (res && DIRECTOR_PHONE) {
-                  let dirJid = `${DIRECTOR_PHONE}@s.whatsapp.net`;
-                  try {
-                    const checkDir = await sock.onWhatsApp(DIRECTOR_PHONE);
-                    if (Array.isArray(checkDir) && checkDir[0]?.exists && checkDir[0]?.jid) {
-                      dirJid = checkDir[0].jid;
-                    }
-                  } catch (_) {}
-
-                  if (res.briefing_whatsapp_mourato) {
-                    await sock.sendMessage(dirJid, { text: res.briefing_whatsapp_mourato });
-                    writeMicaLog(`📋 [PARECER ENVIADO] Briefing do Alfred entregue para o Diretor Mourato (${DIRECTOR_PHONE})!`);
-                  }
-
-                  const pdfPath = res.arquivos_gerados?.dossie_pdf;
-                  if (pdfPath && fs.existsSync(pdfPath)) {
-                    try {
-                      const pdfBuffer = fs.readFileSync(pdfPath);
-                      await sock.sendMessage(dirJid, {
-                        document: pdfBuffer,
-                        mimetype: 'application/pdf',
-                        fileName: 'DOSSIE_PERICIAL_INVESTIGACAO_QUESTAO.pdf',
-                        caption: `📄 *Dossiê Pericial Oficial Mourato & Associados*\nProtocolo: ${res.protocolo}\nScore: ${res.score_viabilidade}/100 — Parecer: ${res.recomendacao_alfred}\nSalvo no servidor em: ${res.arquivos_gerados?.folder_path}`
-                      });
-                      writeMicaLog(`📎 [PDF TRANSMITIDO] Dossiê Pericial enviado com sucesso para o Diretor Mourato!`);
-                    } catch (errPdf) {
-                      writeMicaLog(`⚠️ Falha ao transmitir arquivo PDF: ${errPdf.message}`);
-                    }
-                  }
-                }
-              }).catch(e => {
-                writeMicaLog(`ℹ️ [HANDOFF QUESTÃO] Salvo em /api/mica/questao-ready (Alfred local: ${e.message})`);
-              });
-            }
-          } catch (_) {}
-          continue;
-        } else if (isNao) {
-          const orientacaoPlanilha = 
-`Para finalizarmos a Etapa 4 e encaminharmos seu dossiê ao departamento pericial, por favor acesse e preencha a Planilha Oficial de Cadastro:
-👉 https://www.mouratoassociados.com.br/cadastro
-
-Assim que concluir o preenchimento da planilha, responda *[ SIM ]* aqui para confirmarmos!`;
-          await sock.sendMessage(sender, { text: orientacaoPlanilha });
+          enqueueForQuestao({
+            protocolo: proto,
+            nome: pushName || currentLead.nome || 'Cliente',
+            empresa: currentLead.empresa || '',
+            cnpj: cnpjToProcess.length === 14 ? cnpjToProcess : '',
+            cpf: cpfToProcess.length === 11 ? cpfToProcess : '',
+            telefone: senderDigits || currentLead.telefone || '',
+            email: currentLead.email || '',
+            tarifa_800_aceita: true,
+            senhas_confirmadas: true,
+            destino_painel: 'Clientes Novos',
+            etapa_mica: 'DONE',
+            status_questao: cnpjToProcess.length === 14 ? 'PRONTO_INVESTIGACAO_75_25' : 'AGUARDANDO_CNPJ_PLANILHA',
+            origem: 'MICA_V4_CLIENTES_NOVOS'
+          });
           continue;
         } else {
           await sock.sendMessage(sender, {
-            text: `Por favor, confirme sobre a Planilha Oficial de Cadastro:\n👉 *[ SIM ]* se já preencheu a planilha e deseja finalizar\n👉 *[ NÃO ]* para receber o link novamente`
+            text: `Assim que concluir os cadastros nos birôs e estiver com as *senhas de acesso em mãos*, responda *[ SIM ]* aqui para receber o link da Planilha Oficial de Cadastro!`
           });
           continue;
         }
@@ -1135,7 +1037,7 @@ Assim que concluir o preenchimento da planilha, responda *[ SIM ]* aqui para con
       // FLUXO CONCLUÍDO:
       if (currentStage === 'DONE') {
         await sock.sendMessage(sender, {
-          text: `Prezado(a) cliente, o seu cadastro e as 4 etapas de onboarding já foram confirmados com sucesso!\n\nNossa equipe técnica já está com o seu protocolo e entrará em contato para agendarmos o seu relatório oficial SCR do Banco Central (Registrato).\n\nA Mourato & Associados agradece novamente o seu contato!`
+          text: `Prezado(a) *${pushName}*, sua planilha oficial já foi enviada e seu cadastro está registrado em *Clientes Novos* na *Mourato & Associados*!\n\nCaso precise do link novamente:\n👉 https://www.mouratoassociados.com.br/cadastro`
         });
         continue;
       }
@@ -1161,7 +1063,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({
       online: true,
-      version: '3.1.0-24x7',
+      version: '4.0.0-FINAL',
       whatsappConnected: isConnected,
       isConnecting,
       hasQrPending: Boolean(currentQr),

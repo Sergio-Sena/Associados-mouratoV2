@@ -138,20 +138,24 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
           localStorage.setItem('mourato_active_bureau_client_id', savedId);
         }
 
-        // 1.1 Sincronização em Nuvem Direta com AWS DynamoDB Oficial (mourato-leads)
+        // 1.1 Sincronização em Nuvem Direta com AWS DynamoDB Oficial (Painel Mourato -> Clientes Novos)
         try {
           const awsLeadPayload = {
             empresa: clientData.empresa?.razaoSocial || clientData.empresa?.razao_social || clientData.empresa || leadParams.empresa || 'Empresa em Onboarding',
             nome: clientName || clientData.titular?.nome || leadParams.nome || 'Cliente Cadastrado',
             email: clientData.contato?.email || clientData.email || leadParams.email || 'atendimento@mouratoassociados.com.br',
             telefone: (clientData.contato?.celular || clientData.telefone || leadParams.telefone || '').replace(/\D/g, '') || '11914572275',
-            pratica: 'onboarding_ficha',
+            cpf: (clientDoc || clientData.titular?.cpf || '').replace(/\D/g, ''),
+            cnpj: (clientData.empresa?.cnpj || clientData.cnpj || '').replace(/\D/g, ''),
+            pratica: 'cliente_novo',
+            status: 'cliente_novo',
             contexto: JSON.stringify({
               protocolo: proto,
               codigoCliente: clientCodigo,
-              cpf: clientDoc || clientData.titular?.cpf || '',
-              cnpj: clientData.empresa?.cnpj || clientDoc || '',
-              origem: 'www.mouratoassociados.com.br/ficha-cadastral',
+              cpf: (clientDoc || clientData.titular?.cpf || '').replace(/\D/g, ''),
+              cnpj: (clientData.empresa?.cnpj || clientData.cnpj || '').replace(/\D/g, ''),
+              origem: 'www.mouratoassociados.com.br/cadastro',
+              destino_painel: 'Clientes Novos',
               criadoEm: new Date().toISOString()
             })
           };
