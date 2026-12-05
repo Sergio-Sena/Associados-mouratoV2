@@ -560,7 +560,7 @@ Canal Oficial: (11) 97899-0034`;
 
 // Helper para salvar o par ordenado (PJ e PF) na base oficial
 function saveApprovedLeadToTeia(lead, linkFicha) {
-  const dirs = ['C:\\Projetos\\Empreas\\data', path.resolve(__dirname, '../../ClientesPF/data')];
+  const dirs = ['C:\\Teia de arranha\\Database', path.resolve(__dirname, '../../ClientesPF/data')];
   const leadId = String(lead.id || Date.now());
   const leadNome = (lead.nome || 'Cliente').trim().toUpperCase();
   const leadEmpresa = (lead.empresa || '').trim().toUpperCase();

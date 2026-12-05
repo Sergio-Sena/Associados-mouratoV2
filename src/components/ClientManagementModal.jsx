@@ -719,6 +719,72 @@ export const ClientManagementModal = ({ isOpen, onClose, initialView = 'leads' }
     onClose();
   };
 
+  // Estado real das ferramentas executáveis locais (Healthcheck real via Alfred 9000 — zero status falso)
+  const [toolsStatus, setToolsStatus] = useState({
+    alfredOnline: false,
+    flixOnline: false,
+    charadaOnline: false,
+    charadaUiOnline: false,
+    charadaEngineOnline: false,
+  });
+  const [launchingTool, setLaunchingTool] = useState('');
+  const [toolFrameKeys, setToolFrameKeys] = useState({ flix: 1, charada: 1 });
+
+  const fetchToolsStatus = async () => {
+    try {
+      const res = await fetch('http://127.0.0.1:9000/api/tools/status');
+      if (res.ok) {
+        const d = await res.json();
+        setToolsStatus({
+          alfredOnline: Boolean(d?.alfred?.online),
+          flixOnline: Boolean(d?.flix?.online),
+          charadaOnline: Boolean(d?.charada?.online),
+          charadaUiOnline: Boolean(d?.charada?.ui_online),
+          charadaEngineOnline: Boolean(d?.charada?.engine_online),
+        });
+        return d;
+      }
+    } catch (_) {
+      setToolsStatus((prev) => ({ ...prev, alfredOnline: false }));
+    }
+    return null;
+  };
+
+  const handleLaunchExecutableTool = async (tool, openNewTab = false) => {
+    const viewTarget = tool === 'flix' ? 'mao_obra' : 'charada_pdf';
+    setActiveView(viewTarget);
+    setSelectedClient(null);
+    setSidebarOpen(false);
+    setLaunchingTool(tool);
+    try {
+      const res = await fetch(`http://127.0.0.1:9000/api/tools/launch/${tool}`, { method: 'POST' });
+      const data = await res.json();
+      await fetchToolsStatus();
+      if (data?.success && data?.url) {
+        setToolFrameKeys((prev) => ({ ...prev, [tool]: (prev[tool] || 1) + 1 }));
+        if (openNewTab) {
+          window.open(data.url, '_blank');
+        }
+        showToast(
+          `✅ ${tool === 'flix' ? 'Flix Studio' : 'Charada.PDF'} Ativo`,
+          data.message || `Rodando em ${data.url}`
+        );
+      } else {
+        showToast(
+          `⚠️ Falha ao iniciar ${tool === 'flix' ? 'Flix Studio' : 'Charada.PDF'}`,
+          data?.message || data?.detail || 'Verifique o servidor local na porta 9000.'
+        );
+      }
+    } catch (_) {
+      showToast(
+        '⚠️ Orquestrador Alfred (9000) Offline',
+        `Inicie o Alfred (porta 9000) ou execute diretamente C:\\Teia de arranha\\${tool === 'flix' ? 'Flix_Studio.exe' : 'Charada_PDF.exe'}.`
+      );
+    } finally {
+      setLaunchingTool('');
+    }
+  };
+
   // Estado real dos Dossiês Periciais gerados pelo Questão + Alfred (Porta 9000 local)
   const [questaoDossiesMap, setQuestaoDossiesMap] = useState({});
   const [questaoRunningCnpj, setQuestaoRunningCnpj] = useState('');
@@ -806,6 +872,7 @@ export const ClientManagementModal = ({ isOpen, onClose, initialView = 'leads' }
       }
       fetchLeads();
       fetchQuestaoDossies();
+      fetchToolsStatus();
     }
   }, [isOpen, initialView]);
 
@@ -3921,9 +3988,9 @@ Website: https://www.mouratoassociados.com.br`;
               </div>
             </button>
 
-            {/* 5. AGENDAR CONSULTAS (TEIA DE ARANHA) */}
+            {/* 5. CHARADA.PDF — EXECUTÁVEL (SUBSTITUI AGENDAR CONSULTAS SEM USO PRÁTICO) */}
             <button
-              onClick={() => { setActiveView('agente_consulta'); setSelectedClient(null); setSidebarOpen(false); }}
+              onClick={() => handleLaunchExecutableTool('charada', false)}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -3931,10 +3998,10 @@ Website: https://www.mouratoassociados.com.br`;
                 justifyContent: 'center',
                 padding: '0.85rem 1rem',
                 borderRadius: '8px',
-                background: (activeView === 'agente_consulta' || activeView === 'appointments') ? 'rgba(197, 168, 105, 0.2)' : 'rgba(11, 15, 23, 0.7)',
-                border: (activeView === 'agente_consulta' || activeView === 'appointments') ? '2.5px solid #C5A869' : '2px solid rgba(255, 255, 255, 0.18)',
-                boxShadow: (activeView === 'agente_consulta' || activeView === 'appointments') ? '0 0 16px rgba(197, 168, 105, 0.35), inset 0 0 10px rgba(197, 168, 105, 0.12)' : '0 2px 6px rgba(0,0,0,0.3)',
-                color: (activeView === 'agente_consulta' || activeView === 'appointments') ? '#FFFFFF' : '#CBD5E1',
+                background: activeView === 'charada_pdf' ? 'rgba(16, 185, 129, 0.22)' : 'rgba(11, 15, 23, 0.7)',
+                border: activeView === 'charada_pdf' ? '2.5px solid #10B981' : '2px solid rgba(255, 255, 255, 0.18)',
+                boxShadow: activeView === 'charada_pdf' ? '0 0 16px rgba(16, 185, 129, 0.35), inset 0 0 10px rgba(16, 185, 129, 0.12)' : '0 2px 6px rgba(0,0,0,0.3)',
+                color: activeView === 'charada_pdf' ? '#FFFFFF' : '#CBD5E1',
                 cursor: 'pointer',
                 textAlign: 'center',
                 transition: 'all 0.2s',
@@ -3944,29 +4011,28 @@ Website: https://www.mouratoassociados.com.br`;
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
-                <CalendarPlus size={16} color={(activeView === 'agente_consulta' || activeView === 'appointments') ? '#C5A869' : '#94A3B8'} />
+                <FileText size={16} color={activeView === 'charada_pdf' ? '#34D399' : '#10B981'} />
                 <span style={{ fontWeight: 800, fontSize: '0.86rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  AGENDAR CONSULTAS
+                  {launchingTool === 'charada' ? 'INICIANDO CHARADA...' : 'CHARADA.PDF'}
                 </span>
               </div>
-              <div style={{ fontSize: '0.64rem', color: (activeView === 'agente_consulta' || activeView === 'appointments') ? '#C5A869' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
-                📁 Teia de Aranha • Consultas &amp; Audiências
+              <div style={{ fontSize: '0.64rem', color: activeView === 'charada_pdf' ? '#6EE7B7' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
+                ⚡ Executável • Editor Cirúrgico (5173 + 5174)
               </div>
-              {appointments.filter(a => a.status === 'Agendado').length > 0 && (
-                <span style={{
-                  position: 'absolute', top: '6px', right: '8px',
-                  fontSize: '0.62rem', padding: '0.1rem 0.45rem', borderRadius: '9999px',
-                  background: 'rgba(59, 130, 246, 0.25)', border: '1px solid rgba(59, 130, 246, 0.4)',
-                  color: '#60A5FA', fontWeight: 700
-                }}>
-                  {appointments.filter(a => a.status === 'Agendado').length}
-                </span>
-              )}
+              <span style={{
+                position: 'absolute', top: '6px', right: '8px',
+                fontSize: '0.62rem', padding: '0.1rem 0.45rem', borderRadius: '9999px',
+                background: toolsStatus.charadaOnline ? 'rgba(16, 185, 129, 0.25)' : 'rgba(148, 163, 184, 0.2)',
+                border: toolsStatus.charadaOnline ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid rgba(148, 163, 184, 0.35)',
+                color: toolsStatus.charadaOnline ? '#34D399' : '#94A3B8', fontWeight: 700
+              }}>
+                {toolsStatus.charadaOnline ? 'ON' : '5173'}
+              </span>
             </button>
 
-            {/* 6. MÃO DE OBRA MANUAL */}
+            {/* 6. FLIX STUDIO — EXECUTÁVEL (SUBSTITUI MÃO DE OBRA MANUAL) */}
             <button
-              onClick={() => { setActiveView('mao_obra'); setSelectedClient(null); setSidebarOpen(false); }}
+              onClick={() => handleLaunchExecutableTool('flix', false)}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -3974,9 +4040,9 @@ Website: https://www.mouratoassociados.com.br`;
                 justifyContent: 'center',
                 padding: '0.85rem 1rem',
                 borderRadius: '8px',
-                background: activeView === 'mao_obra' ? 'rgba(197, 168, 105, 0.2)' : 'rgba(11, 15, 23, 0.7)',
-                border: activeView === 'mao_obra' ? '2.5px solid #C5A869' : '2px solid rgba(255, 255, 255, 0.18)',
-                boxShadow: activeView === 'mao_obra' ? '0 0 16px rgba(197, 168, 105, 0.35), inset 0 0 10px rgba(197, 168, 105, 0.12)' : '0 2px 6px rgba(0,0,0,0.3)',
+                background: activeView === 'mao_obra' ? 'rgba(59, 130, 246, 0.22)' : 'rgba(11, 15, 23, 0.7)',
+                border: activeView === 'mao_obra' ? '2.5px solid #3B82F6' : '2px solid rgba(255, 255, 255, 0.18)',
+                boxShadow: activeView === 'mao_obra' ? '0 0 16px rgba(59, 130, 246, 0.35), inset 0 0 10px rgba(59, 130, 246, 0.12)' : '0 2px 6px rgba(0,0,0,0.3)',
                 color: activeView === 'mao_obra' ? '#FFFFFF' : '#CBD5E1',
                 cursor: 'pointer',
                 textAlign: 'center',
@@ -3987,21 +4053,22 @@ Website: https://www.mouratoassociados.com.br`;
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
-                <Briefcase size={16} color={activeView === 'mao_obra' ? '#C5A869' : '#94A3B8'} />
+                <Briefcase size={16} color={activeView === 'mao_obra' ? '#60A5FA' : '#3B82F6'} />
                 <span style={{ fontWeight: 800, fontSize: '0.86rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  MÃO DE OBRA MANUAL
+                  {launchingTool === 'flix' ? 'INICIANDO FLIX...' : 'FLIX STUDIO'}
                 </span>
               </div>
-              <div style={{ fontSize: '0.64rem', color: activeView === 'mao_obra' ? '#C5A869' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
-                📁 Pasta: Flix/ • Porta 8765 Esteira
+              <div style={{ fontSize: '0.64rem', color: activeView === 'mao_obra' ? '#93C5FD' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
+                ⚡ Executável • Contábil &amp; Balanços (8765)
               </div>
               <span style={{
                 position: 'absolute', top: '6px', right: '8px',
                 fontSize: '0.62rem', padding: '0.1rem 0.45rem', borderRadius: '9999px',
-                background: 'rgba(59, 130, 246, 0.25)', border: '1px solid rgba(59, 130, 246, 0.4)',
-                color: '#60A5FA', fontWeight: 700
+                background: toolsStatus.flixOnline ? 'rgba(16, 185, 129, 0.25)' : 'rgba(59, 130, 246, 0.25)',
+                border: toolsStatus.flixOnline ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid rgba(59, 130, 246, 0.4)',
+                color: toolsStatus.flixOnline ? '#34D399' : '#60A5FA', fontWeight: 700
               }}>
-                8765
+                {toolsStatus.flixOnline ? 'ON' : '8765'}
               </span>
             </button>
 
@@ -4207,9 +4274,9 @@ Website: https://www.mouratoassociados.com.br`;
                 {activeView === 'leads' && 'Leads & Solicitações'}
                 {(activeView === 'clients_list' || activeView === 'clients_new' || activeView === 'bureau_scores') && 'CLIENTES'}
                 {(activeView === 'cio_executivo' || activeView === 'alfred_cio') && 'CIO EXECUTIVO'}
-                {activeView === 'secretaria_executiva' && 'SECRETÁRIA EXECUTIVA (Clique)'}
-                {(activeView === 'agente_consulta' || activeView === 'appointments') && 'AGENDAR CONSULTAS — TEIA DE ARANHA'}
-                {activeView === 'mao_obra' && 'MÃO DE OBRA MANUAL'}
+                {activeView === 'secretaria_executiva' && 'SECRETÁRIA EXECUTIVA — MICA'}
+                {activeView === 'charada_pdf' && 'CHARADA.PDF — EDITOR CIRÚRGICO'}
+                {activeView === 'mao_obra' && 'FLIX STUDIO — CONTÁBIL & BALANÇOS'}
                 {activeView === 'appointments' && 'Novos Agendamentos'}
                 {activeView === 'expenses' && 'Despesas da Empresa'}
                 {activeView === 'receivables' && 'Gestão de Recebíveis'}
@@ -4230,10 +4297,10 @@ Website: https://www.mouratoassociados.com.br`;
               }}>
                 {activeView === 'leads' && '📁 Pasta: Mourato.associados/src/data • Módulo Autônomo de Leads'}
                 {(activeView === 'clients_list' || activeView === 'clients_new' || activeView === 'bureau_scores') && '📁 Pastas: C:\\Teia de arranha\\ClientesPJ & ClientesPF • Visualização Completa, Correção e Validação Final de PDFs'}
-                {(activeView === 'cio_executivo' || activeView === 'alfred_cio') && '⭐ Pasta: C:\\Projetos\\Boss.Cio • Alfred CIO com Livre Acesso Global'}
-                {activeView === 'secretaria_executiva' && '📁 Pastas: ClientesPJ & ClientesPF • Secretária Mica (Radar CNDs & Protocolos)'}
-                {(activeView === 'agente_consulta' || activeView === 'appointments') && '📁 Pasta: C:\\Teia de arranha\\Robo • Central de Consultas & Agendamentos da Teia de Aranha'}
-                {activeView === 'mao_obra' && '📁 Pasta: C:\\Projetos\\Flix • Esteira Operacional & Minutas (Porta 8765)'}
+                {(activeView === 'cio_executivo' || activeView === 'alfred_cio') && '⭐ Pasta: C:\\Teia de arranha\\Alfred.Cio • Alfred CIO & Orquestrador Local (Porta 9000)'}
+                {activeView === 'secretaria_executiva' && '📁 Pastas: ClientesPJ & ClientesPF • Secretária Mica (EC2 AWS 3050 & Esteira)'}
+                {activeView === 'charada_pdf' && '⚡ Executável: C:\\Teia de arranha\\Charada_PDF.exe • UI 5173 + Motor PyMuPDF 5174'}
+                {activeView === 'mao_obra' && '⚡ Executável: C:\\Teia de arranha\\Flix_Studio.exe • Contábil & Balanços (Porta 8765)'}
                 {activeView === 'appointments' && '📁 Módulo de Agendamentos'}
                 {activeView === 'expenses' && '📁 Módulo de Despesas'}
                 {activeView === 'receivables' && '📁 Módulo de Recebíveis'}
@@ -6445,7 +6512,7 @@ Website: https://www.mouratoassociados.com.br`;
 
                 <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                   <button
-                    onClick={() => window.open('http://localhost:3005/qrcode', '_blank')}
+                    onClick={() => window.open('http://54.84.170.164:3050/qrcode', '_blank')}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.6rem 1.1rem',
                       background: 'rgba(37, 211, 102, 0.15)', border: '1px solid rgba(37, 211, 102, 0.4)', borderRadius: '8px',
@@ -7163,20 +7230,24 @@ Website: https://www.mouratoassociados.com.br`;
                   </div>
                   <div>
                     <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      MÃO DE OBRA MANUAL — FLIX STUDIO
-                      <span style={{ color: '#34D399', fontSize: '0.74rem', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.15)' }}>
-                        ● ONLINE NA PORTA 8765
+                      FLIX STUDIO — CONTÁBIL &amp; BALANÇOS
+                      <span style={{
+                        color: toolsStatus.flixOnline ? '#34D399' : '#FBBF24',
+                        fontSize: '0.74rem', fontWeight: 700, padding: '2px 8px', borderRadius: '4px',
+                        background: toolsStatus.flixOnline ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'
+                      }}>
+                        {launchingTool === 'flix' ? '● INICIANDO...' : (toolsStatus.flixOnline ? '● ONLINE NA PORTA 8765' : '○ CLIQUE PARA INICIAR (8765)')}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '2px' }}>
-                      Esteira Operacional Nativamente Integrada • Pasta: <b style={{ color: '#E2E8F0' }}>C:\Projetos\Flix</b> • Servidor: <b style={{ color: '#60A5FA' }}>http://127.0.0.1:8765</b>
+                      Executável Integrado • Pasta: <b style={{ color: '#E2E8F0' }}>C:\Teia de arranha\Flix</b> • App: <b style={{ color: '#60A5FA' }}>Flix_Studio.exe</b>
                     </div>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                   <button
-                    onClick={() => window.open('http://127.0.0.1:8765', '_blank')}
+                    onClick={() => handleLaunchExecutableTool('flix', true)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '0.45rem',
                       padding: '0.6rem 1.15rem', background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
@@ -7185,7 +7256,7 @@ Website: https://www.mouratoassociados.com.br`;
                       boxShadow: '0 4px 14px rgba(59, 130, 246, 0.35)'
                     }}
                   >
-                    <ExternalLink size={15} /> Abrir Flix Studio em Nova Aba (Porta 8765)
+                    <ExternalLink size={15} /> Iniciar &amp; Abrir Flix Studio (Nova Aba)
                   </button>
                 </div>
               </div>
@@ -7201,6 +7272,7 @@ Website: https://www.mouratoassociados.com.br`;
                 boxShadow: '0 12px 40px rgba(0, 0, 0, 0.6)'
               }}>
                 <iframe
+                  key={`flix-frame-${toolFrameKeys.flix}`}
                   src="http://127.0.0.1:8765"
                   title="Flix Studio Engine"
                   style={{
@@ -7212,6 +7284,80 @@ Website: https://www.mouratoassociados.com.br`;
                 />
               </div>
 
+            </div>
+          )}
+
+          {/* MÓDULO EXECUTÁVEL: CHARADA.PDF (PORTA 5173 + MOTOR 5174)   */}
+          {/* ======================================================== */}
+          {activeView === 'charada_pdf' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%', minHeight: '78vh' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '1rem 1.5rem', background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(11, 15, 23, 0.95))',
+                border: '1px solid rgba(16, 185, 129, 0.4)', borderRadius: '14px', flexWrap: 'wrap', gap: '1rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius: '50%', border: '2px solid #10B981',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0B0F19',
+                    boxShadow: '0 0 12px rgba(16, 185, 129, 0.4)'
+                  }}>
+                    <FileText size={22} color="#10B981" />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      CHARADA.PDF — EDITOR CIRÚRGICO DE PDF
+                      <span style={{
+                        color: toolsStatus.charadaOnline ? '#34D399' : '#FBBF24',
+                        fontSize: '0.74rem', fontWeight: 700, padding: '2px 8px', borderRadius: '4px',
+                        background: toolsStatus.charadaOnline ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'
+                      }}>
+                        {launchingTool === 'charada' ? '● INICIANDO MOTORES...' : (toolsStatus.charadaOnline ? '● ONLINE (UI 5173 + PyMuPDF 5174)' : '○ CLIQUE PARA INICIAR (5173 + 5174)')}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '2px' }}>
+                      Executável Integrado • Pasta: <b style={{ color: '#E2E8F0' }}>C:\Teia de arranha\Charada.PDF</b> • App: <b style={{ color: '#34D399' }}>Charada_PDF.exe</b>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <button
+                    onClick={() => handleLaunchExecutableTool('charada', true)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '0.45rem',
+                      padding: '0.6rem 1.15rem', background: 'linear-gradient(135deg, #10B981, #047857)',
+                      border: 'none', borderRadius: '8px', color: '#FFFFFF',
+                      fontSize: '0.82rem', fontWeight: 800, cursor: 'pointer',
+                      boxShadow: '0 4px 14px rgba(16, 185, 129, 0.35)'
+                    }}
+                  >
+                    <ExternalLink size={15} /> Iniciar &amp; Abrir Charada.PDF (Nova Aba)
+                  </button>
+                </div>
+              </div>
+
+              <div style={{
+                flex: 1,
+                minHeight: '720px',
+                background: '#070A10',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                borderRadius: '16px',
+                overflow: 'hidden',
+                boxShadow: '0 12px 40px rgba(0, 0, 0, 0.6)'
+              }}>
+                <iframe
+                  key={`charada-frame-${toolFrameKeys.charada}`}
+                  src="http://127.0.0.1:5173"
+                  title="Charada.PDF Editor Cirúrgico"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    minHeight: '720px',
+                    border: 'none'
+                  }}
+                />
+              </div>
             </div>
           )}
 

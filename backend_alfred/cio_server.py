@@ -7,7 +7,9 @@ Porta: 9000
 import os
 import sys
 import json
+import socket
 import shutil
+import subprocess
 import webbrowser
 import threading
 import time
@@ -24,7 +26,7 @@ os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 AVATAR_PATH = os.path.join(BASE_DIR, "cio_avatar.jpg")
 if not os.path.exists(AVATAR_PATH):
-    AVATAR_PATH = r"C:\Projetos\Flix\app\static\cio_avatar.jpg"
+    AVATAR_PATH = r"C:\Teia de arranha\Flix\app\static\cio_avatar.jpg"
 
 from cio_dual_engine import cio_engine
 from alfred_actions import execute_alfred_order
@@ -36,13 +38,47 @@ from mica_agent import mica_agent
 from questao_investigador import questao_investigador
 from alfred_auditor import alfred_auditor
 
-# Import search from Teia
+# Import search from Teia / Flix
 try:
-    sys.path.insert(0, r"C:\Projetos\Flix")
+    sys.path.insert(0, r"C:\Teia de arranha\Flix")
     from app.cio_brain import search_teia_entities, audit_entity_data
 except Exception:
     def search_teia_entities(q): return []
     def audit_entity_data(e, s): return []
+
+FLIX_DIR = r"C:\Teia de arranha\Flix"
+CHARADA_DIR = r"C:\Teia de arranha\Charada.PDF"
+
+def _is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.4) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+def _wait_for_port(port: int, timeout_s: float = 20.0) -> bool:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if _is_port_open(port):
+            return True
+        time.sleep(0.4)
+    return False
+
+def _spawn_detached(cmd: List[str], cwd: str, extra_env: Optional[Dict[str, str]] = None) -> None:
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+    subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        creationflags=creation_flags,
+        close_fds=True,
+    )
 
 app = FastAPI(title="ALFRED SERVER", version="2.5.0")
 
@@ -123,6 +159,85 @@ async def api_audit_pdf(file: UploadFile = File(...)):
         return report
     except Exception as e:
         return {"success": False, "error": f"Erro interno no processamento do arquivo: {str(e)}"}
+
+@app.get("/api/tools/status")
+def api_tools_status():
+    """Healthcheck TCP real das ferramentas locais (zero status falso)"""
+    flix_ok = _is_port_open(8765)
+    charada_ui_ok = _is_port_open(5173)
+    charada_engine_ok = _is_port_open(5174)
+    teia_ok = _is_port_open(3000)
+    return {
+        "success": True,
+        "alfred": {"online": True, "port": 9000, "url": "http://127.0.0.1:9000"},
+        "flix": {"online": flix_ok, "port": 8765, "url": "http://127.0.0.1:8765", "dir": FLIX_DIR, "exe": r"C:\Teia de arranha\Flix_Studio.exe"},
+        "charada": {
+            "online": charada_ui_ok and charada_engine_ok,
+            "ui_online": charada_ui_ok,
+            "engine_online": charada_engine_ok,
+            "port": 5173,
+            "engine_port": 5174,
+            "url": "http://127.0.0.1:5173",
+            "dir": CHARADA_DIR,
+            "exe": r"C:\Teia de arranha\Charada_PDF.exe",
+        },
+        "teia": {"online": teia_ok, "port": 3000, "url": "http://localhost:3000"},
+    }
+
+@app.post("/api/tools/launch/{tool_name}")
+def api_tools_launch(tool_name: str):
+    """Inicia automaticamente o executável/servidor do Flix (8765) ou Charada.PDF (5174+5173) sob demanda"""
+    tool = tool_name.lower().strip()
+    if tool == "flix":
+        if not os.path.isdir(FLIX_DIR):
+            raise HTTPException(status_code=404, detail=f"Pasta Flix não encontrada em {FLIX_DIR}")
+        already = _is_port_open(8765)
+        if not already:
+            _spawn_detached(
+                [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765"],
+                cwd=FLIX_DIR,
+                extra_env={"NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1"},
+            )
+            ready = _wait_for_port(8765, timeout_s=20.0)
+        else:
+            ready = True
+        return {
+            "success": ready,
+            "tool": "flix",
+            "already_running": already,
+            "online": ready,
+            "url": "http://127.0.0.1:8765",
+            "message": "Flix Studio ativo na porta 8765." if ready else "Timeout ao iniciar Flix Studio (porta 8765).",
+        }
+
+    if tool == "charada":
+        if not os.path.isdir(CHARADA_DIR):
+            raise HTTPException(status_code=404, detail=f"Pasta Charada.PDF não encontrada em {CHARADA_DIR}")
+        already_engine = _is_port_open(5174)
+        already_ui = _is_port_open(5173)
+        if not already_engine:
+            _spawn_detached([sys.executable, os.path.join("server", "pdf_server.py")], cwd=CHARADA_DIR)
+            engine_ready = _wait_for_port(5174, timeout_s=12.0)
+        else:
+            engine_ready = True
+        if not already_ui:
+            _spawn_detached(["cmd.exe", "/c", "npm run dev"], cwd=CHARADA_DIR)
+            ui_ready = _wait_for_port(5173, timeout_s=20.0)
+        else:
+            ui_ready = True
+        ready = engine_ready and ui_ready
+        return {
+            "success": ready,
+            "tool": "charada",
+            "already_running": already_engine and already_ui,
+            "online": ready,
+            "ui_online": ui_ready,
+            "engine_online": engine_ready,
+            "url": "http://127.0.0.1:5173",
+            "message": "Charada.PDF ativo (UI 5173 + Motor PyMuPDF 5174)." if ready else "Timeout ao iniciar Charada.PDF.",
+        }
+
+    raise HTTPException(status_code=400, detail=f"Ferramenta desconhecida: {tool_name}")
 
 @app.get("/api/mica/radar")
 def api_mica_radar():
@@ -209,14 +324,10 @@ def api_pipeline_download_pdf(protocolo: str, tipo: str = "dossie"):
 
 @app.post("/api/generate-dossier")
 def api_generate_dossier(req: DossierRequest):
-    """Gera Dossiê no Padrão Mourato com Brasão e Marca d'Água 5.5%"""
-    clean_id = req.doc_id.replace(".", "").replace("-", "").replace("/", "")
-    if req.tipo.upper() == "PJ":
-        target_dir = os.path.join(r"C:\Teia de arranha\ClientesPJ", f"{req.client_name.upper().replace(' ', '_')}_{clean_id}")
-    else:
-        target_dir = os.path.join(r"C:\Teia de arranha\ClientesPF", f"{req.client_name.upper().replace(' ', '_')}_{clean_id}")
-    
-    os.makedirs(target_dir, exist_ok=True)
+    """Gera Dossiê no Padrão Mourato com Brasão e Marca d'Água 5.5% (reutilizando sempre a pasta única do cliente)"""
+    from alfred_auditor import resolver_pasta_cliente
+    base_dir = r"C:\Teia de arranha\ClientesPJ" if req.tipo.upper() == "PJ" else r"C:\Teia de arranha\ClientesPF"
+    target_dir = resolver_pasta_cliente(base_dir, req.client_name, req.doc_id)
     pdf_out = os.path.join(target_dir, "FICHA_CADASTRAL_E_SENHAS.pdf")
 
     entity_data = {
@@ -499,14 +610,14 @@ def index():
         <div class="sat-desc"><b>Mica</b> • Radar de CNDs & Fila de Protocolos</div>
       </div>
 
-      <div class="sat-card" style="border-left: 3px solid #3B82F6;">
-        <div class="sat-title">⚙️ MÃO DE OBRA MANUAL</div>
-        <div class="sat-desc"><b>Flix Studio</b> • Esteira Operacional (Porta 8765)</div>
+      <div class="sat-card" style="border-left: 3px solid #3B82F6; cursor: pointer;" onclick="launchTool('flix')">
+        <div class="sat-title">🛠️ FLIX STUDIO (CLIQUE P/ ABRIR)</div>
+        <div class="sat-desc"><b>Contábil &amp; Balanços</b> • Executável (Porta 8765)</div>
       </div>
 
-      <div class="sat-card" style="border-left: 3px solid #10B981;">
-        <div class="sat-title">🔍 AGENTE DE CONSULTA</div>
-        <div class="sat-desc"><b>Teia de Aranha</b> • Consultas & Agendamentos</div>
+      <div class="sat-card" style="border-left: 3px solid #10B981; cursor: pointer;" onclick="launchTool('charada')">
+        <div class="sat-title">📄 CHARADA.PDF (CLIQUE P/ ABRIR)</div>
+        <div class="sat-desc"><b>Editor Cirúrgico PDF</b> • Executável (5173 + 5174)</div>
       </div>
 
       <div style="margin-top: auto; border-top: 1px solid rgba(148,163,184,0.15); padding-top: 10px;">
@@ -1099,6 +1210,23 @@ def index():
         speak(`Auditoria pericial concluída para o documento ${rep.filename}, Chefe Mourato. Status: ${rep.status}, Score: ${rep.score} de 100.`);
       } catch(err) {
         addMsg(`❌ Erro no upload: ${err.message}`, "alfred");
+      }
+    }
+
+    async function launchTool(tool) {
+      const label = tool === 'flix' ? 'Flix Studio (8765)' : 'Charada.PDF (5173 + 5174)';
+      addMsg(`🚀 <i>Iniciando executável <b>${label}</b>...</i>`, "user");
+      try {
+        const res = await fetch(`/api/tools/launch/${tool}`, { method: "POST" });
+        const d = await res.json();
+        if (d.success && d.url) {
+          addMsg(`✅ <b>${d.message}</b> Abrindo <code>${d.url}</code>...`, "alfred");
+          window.open(d.url, "_blank");
+        } else {
+          addMsg(`❌ Falha ao iniciar ${label}: ${d.message || d.detail || 'Erro desconhecido'}`, "alfred");
+        }
+      } catch (e) {
+        addMsg(`❌ Erro ao disparar ${label}: ${e.message}`, "alfred");
       }
     }
 

@@ -6,7 +6,8 @@ import re
 from typing import Dict, Any, List
 
 BASE_TEIA = r"C:\Teia de arranha"
-BASE_FLIX = r"C:\Projetos\Flix"
+BASE_FLIX = r"C:\Teia de arranha\Flix"
+BASE_CHARADA = r"C:\Teia de arranha\Charada.PDF"
 BASE_CLIENTES_PJ = os.path.join(BASE_TEIA, "ClientesPJ")
 BASE_CLIENTES_PF = os.path.join(BASE_TEIA, "ClientesPF")
 

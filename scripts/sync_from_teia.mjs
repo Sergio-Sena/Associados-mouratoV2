@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Diretório oficial da Teia de Aranha e diretório alternativo de espelhamento
-const PRIMARY_TEIA_DATA = process.env.TEIA_DATA_PATH || 'C:\\Projetos\\Empreas\\data';
+// Diretório oficial da Fonte Única de Verdade (SSOT) da Teia de Aranha
+const PRIMARY_TEIA_DATA = process.env.TEIA_DATA_PATH || 'C:\\Teia de arranha\\Database';
 const FALLBACK_TEIA_DATA = path.resolve(__dirname, '../../ClientesPF/data');
 const TARGET_DB_FILE = path.resolve(__dirname, '../src/data/teiaDatabase.js');
 
