@@ -19,7 +19,9 @@ const routesToMirror = [
   'cadastro',
   'ficha',
   'planilha',
-  'area-cliente/planilha-coleta'
+  'area-cliente/planilha-coleta',
+  'acesso-biros',
+  'biros-privado'
 ];
 
 console.log('[postbuild] Espelhando index.html para rotas estáticas SPA...');

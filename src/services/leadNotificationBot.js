@@ -58,6 +58,9 @@ export function buildLeadNotification(lead) {
   // 1. Link oficial exclusivo da Ficha Cadastral para este Lead
   const linkFicha = `${baseUrl}/ficha-cadastral?nome=${encodeURIComponent(leadNome)}&empresa=${encodeURIComponent(leadEmpresa)}&cnpj=${encodeURIComponent(leadCnpj)}&cpf=${encodeURIComponent(leadCpf)}&telefone=${encodeURIComponent(leadTelefone)}&email=${encodeURIComponent(leadEmail)}&leadId=${encodeURIComponent(leadId)}&protocolo=${encodeURIComponent(leadProtocolo)}&token=${encodeURIComponent(leadId)}&origem=lead_bot_notificacao`;
 
+  // 1.1. Link privado exclusivo da Tela Suplente de Birôs (enviado pela Mica após cliente responder SIM)
+  const linkBirosPrivado = `${baseUrl}/acesso-biros?protocolo=${encodeURIComponent(leadProtocolo)}&token=${encodeURIComponent(leadId)}&nome=${encodeURIComponent(leadNome)}&empresa=${encodeURIComponent(leadEmpresa)}&cnpj=${encodeURIComponent(leadCnpj)}&cpf=${encodeURIComponent(leadCpf)}&telefone=${encodeURIComponent(leadTelefone)}&email=${encodeURIComponent(leadEmail)}`;
+
   // 2. Telefone internacional do cliente
   const clientPhoneClean = formatPhoneForWhatsApp(leadTelefone);
 
@@ -159,6 +162,7 @@ _CNPJ: 38.377.738/0001-45 | Atendimento: ${DIRETORIA_PHONE_FMT}_`;
     leadEmail,
     leadPratica,
     linkFicha,
+    linkBirosPrivado,
     clientPhoneClean,
     msgProntaParaCliente,
     msgComprovanteCliente,

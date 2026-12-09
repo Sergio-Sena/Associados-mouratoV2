@@ -44,6 +44,12 @@ export function App() {
 
   const [isWikiOpen, setIsWikiOpen] = useState(isWikipediaRoute);
 
+  const isPrivateBirosRoute =
+    cleanPath === '/acesso-biros' ||
+    cleanPath.startsWith('/acesso-biros') ||
+    cleanPath === '/biros-privado' ||
+    cleanPath.startsWith('/biros-privado');
+
   const isDirectFichaRoute = 
     cleanPath === '/ficha-cadastral' || 
     cleanPath.startsWith('/ficha-cadastral') ||
@@ -173,6 +179,11 @@ export function App() {
     );
   }
 
+  // ROTA SUPLENTE PRIVADA DE ALTA SEGURANÇA: Acesso aos Birôs somente via link autorizado pela Mica (/acesso-biros)
+  if (isPrivateBirosRoute) {
+    return <CreditBureauSection />;
+  }
+
   // ROTA DEDICADA DIRETA: Link oficial para o cliente no celular ou computador (/ficha-cadastral)
   if (isDirectFichaRoute) {
     return (
@@ -254,12 +265,6 @@ export function App() {
         {/* Practice II: Strategic Advisory & Consulting */}
         <ConsultingModule 
           onOpenContact={() => setIsContactOpen(true)}
-        />
-
-        {/* Practice III: Birôs de Crédito & Reabilitação de Rating (PF & PJ) */}
-        <CreditBureauSection 
-          onOpenContact={() => setIsContactOpen(true)}
-          onOpenOnboarding={() => handleOpenOnboarding('native')}
         />
 
         {/* Interactive Financial Simulator */}
