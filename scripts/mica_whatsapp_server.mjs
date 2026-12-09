@@ -18,7 +18,7 @@ const LOG_FILE = path.resolve(DATA_DIR, 'mica_history.log');
 const ALFRED_CIO_URL = process.env.ALFRED_CIO_URL || 'http://127.0.0.1:9000';
 
 // Número da Mica conectado (WhatsApp Business):
-const MICA_OWN_PHONE = '5511914572275';
+const MICA_OWN_PHONE = process.env.MICA_OWN_PHONE || '5511914572275';
 
 // Número do Diretor Mourato (recebe o Dossiê e Briefing oficial):
 const DIRECTOR_PHONE = '5511978990034';
@@ -361,9 +361,9 @@ Recebemos a sua solicitação para a empresa *${(lead.empresa || 'Empresa').trim
 Antes de iniciarmos o seu atendimento, informamos com transparência o nosso padrão normal:
 💼 *Consultas Periciais e Dossiê Completo (PF/PJ):* possuem tarifa técnica padrão de *R$ 800,00 (oitocentos reais)*, paga *somente após a conclusão integral das avaliações*.
 
-Você concorda para prosseguirmos com o questionário dos birôs de crédito?
+Você concorda para prosseguirmos e receber o link privado de acesso aos birôs?
 Responda diretamente:
-👉 *[ SIM ]* para concordar e avançar
+👉 *[ SIM ]* para concordar e receber o acesso privado
 👉 *[ NÃO ]* para encerrar`;
 
   try {
@@ -903,36 +903,63 @@ async function connectToWhatsApp() {
       const isSim = /^(SIM|S|YES|OK|AUTORIZO|CONFIRMO|CONCORDO|CADASTRADO|CONCLUIDO|CONCLUÍDO|PRONTO|TENHO|JA TENHO|JÁ TENHO)$/i.test(cleanClientText) || cleanClientText.startsWith('SIM');
       const isNao = /^(NAO|NÃO|N|NO|RECUSO|CANCELAR)$/i.test(cleanClientText) || cleanClientText.startsWith('NÃO') || cleanClientText.startsWith('NAO');
 
-      // ETAPA 1: TARIFA PADRÃO DE R$ 800,00 (SIM ou NÃO) -> ENVIA ENQUETE COM CAIXAS DOS BIRÔS
+      // ETAPA 1: TARIFA PADRÃO DE R$ 800,00 (SIM ou NÃO) -> ENVIA LINK PRIVADO /acesso-biros (TELA SUPLENTE LGPD)
       if (currentStage === 'TARIFA_800' || currentStage === 'CONSENT' || currentStage === 'TAXA_DOSSIE') {
         if (isSim) {
-          setClientStage(sender, senderDigits, 'ENQUETE_BIROS');
-          writeMicaLog(`✅ [TARIFA R$ 800 ACEITA] ${pushName} concordou! Enviando Enquete com caixas dos birôs.`);
+          setClientStage(sender, senderDigits, 'AGUARDANDO_BIROS_PRIVADO');
 
-          const pollMsg = await sock.sendMessage(sender, {
-            poll: {
-              name: '📋 Quais birôs de crédito você JÁ possui cadastro ativo? (Marque as caixas abaixo)',
-              values: [
-                'Serasa',
-                'Boa Vista (Consumidor Positivo)',
-                'Quod',
-                'Ainda não tenho cadastro em nenhum'
-              ],
-              selectableCount: 0
+          // Localiza o lead correspondente ao telefone do cliente
+          let matchedLead = null;
+          for (const item of pendingLeadsMap.values()) {
+            const itemTel = String(item?.telefone || '').replace(/\D/g, '');
+            if (itemTel && senderDigits && (itemTel.endsWith(senderDigits.slice(-8)) || senderDigits.endsWith(itemTel.slice(-8)))) {
+              matchedLead = item;
+              break;
             }
-          });
-          if (pollMsg?.key?.id) {
-            pollMetaMap.set(pollMsg.key.id, {
-              sender,
-              senderDigits,
-              pushName,
-              message: pollMsg.message
-            });
-            msgStore.set(pollMsg.key.id, pollMsg);
           }
+          if (!matchedLead) matchedLead = latestPendingLead || {};
+
+          const leadProto = matchedLead.protocolo || `MA-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+          const leadToken = matchedLead.id || leadProto;
+          const leadNome = (matchedLead.nome || pushName || 'Cliente').trim();
+          const leadEmpresa = (matchedLead.empresa || '').trim();
+          const leadCnpj = (matchedLead.cnpj || '').trim();
+          const leadCpf = (matchedLead.cpf || '').trim();
+          const leadEmail = (matchedLead.email || '').trim();
+          const leadTel = (matchedLead.telefone || senderDigits || '').trim();
+
+          const baseUrl = process.env.PUBLIC_PORTAL_URL || 'https://www.mouratoassociados.com.br';
+          const qs = new URLSearchParams({
+            protocolo: leadProto,
+            token: String(leadToken),
+            nome: leadNome,
+            empresa: leadEmpresa,
+            cnpj: leadCnpj,
+            cpf: leadCpf,
+            telefone: leadTel,
+            email: leadEmail
+          });
+          const linkBirosPrivado = `${baseUrl}/acesso-biros?${qs.toString()}`;
+
+          writeMicaLog(`✅ [TARIFA R$ 800 ACEITA] ${pushName} concordou! Enviando link privado /acesso-biros (${leadProto}).`);
 
           await sock.sendMessage(sender, {
-            text: `Marque nas caixas acima em quais birôs você já tem cadastro _(ou responda aqui: Serasa, Boa Vista, Quod, Todos ou Nenhum)_.`
+            text:
+`Perfeito, *${leadNome}*! Acordo confirmado com sucesso. ✅
+
+📋 *Protocolo Oficial:* ${leadProto}
+
+Para darmos andamento imediato à sua análise de crédito, acesse o seu *Ambiente Privado de Birôs* no link exclusivo abaixo:
+
+🔐 *Link Privado (Uso Exclusivo):*
+${linkBirosPrivado}
+
+📌 *Como funciona (2 passos rápidos):*
+1️⃣ Ao abrir, confirme a *Autorização LGPD* no pop-up (seus dados já estão preenchidos pelo protocolo).
+2️⃣ O painel seguro será liberado com os acessos oficiais (*Serasa, Boa Vista, Quod e Banco Central*).
+
+Qualquer dúvida, estou à disposição aqui no WhatsApp!
+_Mica — Mourato & Associados Ltda_`
           });
           continue;
         } else if (isNao) {
@@ -942,7 +969,7 @@ async function connectToWhatsApp() {
           continue;
         } else {
           await sock.sendMessage(sender, {
-            text: `💼 As consultas periciais e o dossiê completo possuem tarifa padrão de *R$ 800,00* (paga somente após a conclusão das avaliações).\n\nVocê concorda para prosseguirmos?\n👉 *[ SIM ]* para concordar e receber o questionário\n👉 *[ NÃO ]* para encerrar`
+            text: `💼 As consultas periciais e o dossiê completo possuem tarifa padrão de *R$ 800,00* (paga somente após a conclusão das avaliações).\n\nVocê concorda para prosseguirmos?\n👉 *[ SIM ]* para concordar e receber o acesso privado aos birôs\n👉 *[ NÃO ]* para encerrar`
           });
           continue;
         }
