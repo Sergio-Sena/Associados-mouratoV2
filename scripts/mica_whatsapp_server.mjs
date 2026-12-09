@@ -358,7 +358,7 @@ async function dispatchAlertToWhatsApp(lead, source = 'NUVEM_AWS') {
 Recebemos a sua solicitação para a empresa *${(lead.empresa || 'Empresa').trim()}*!
 📋 *Protocolo Oficial:* ${leadProto}
 
-Antes de iniciarmos o seu atendimento, informamos com transparência o nosso padrão normal:
+Antes de iniciarmos o seu atendimento, informamos que há um custo:
 💼 *Consultas Periciais e Dossiê Completo (PF/PJ):* possuem tarifa técnica padrão de *R$ 800,00 (oitocentos reais)*, paga *somente após a conclusão integral das avaliações*.
 
 Você concorda para prosseguirmos e receber o link privado de acesso aos birôs?
@@ -655,13 +655,16 @@ async function connectToWhatsApp() {
     return;
   }
   isConnecting = true;
+  let saveCreds = null;
 
   try {
     if (!fs.existsSync(AUTH_DIR)) {
       fs.mkdirSync(AUTH_DIR, { recursive: true });
     }
 
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const authState = await useMultiFileAuthState(AUTH_DIR);
+    const state = authState.state;
+    saveCreds = authState.saveCreds;
     let version;
     try {
       const latest = await fetchLatestBaileysVersion();
