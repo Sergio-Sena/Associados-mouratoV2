@@ -91,6 +91,7 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
   const institutions = [
     {
       name: "Serasa Experian",
+      url: "https://www.serasa.com.br/entrar",
       target: "Pessoa Física & Jurídica",
       tag: "SCORE & CADASTRO POSITIVO",
       scope: "Auditoria e saneamento do score de crédito, Cadastro Positivo e exclusão de apontamentos comerciais vencidos ou desatualizados.",
@@ -99,6 +100,7 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
     },
     {
       name: "Boa Vista SCPC",
+      url: "https://www.consumidorpositivo.com.br/",
       target: "Pessoa Física & Jurídica",
       tag: "CRÉDITO MERCANTIL & SCORE",
       scope: "Revisão e retificação de pendências no banco de dados de proteção ao crédito mercantil e histórico de pontualidade de pagamentos.",
@@ -107,6 +109,7 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
     },
     {
       name: "Quod (Gestora de Crédito)",
+      url: "https://consumidor.quod.com.br/",
       target: "Birô dos 5 Maiores Bancos",
       tag: "INTELIGÊNCIA BANCÁRIA",
       scope: "Saneamento de dados no birô oficial fundado pelos 5 maiores conglomerados financeiros do país (Itaú, Bradesco, Santander, BB e Caixa).",
@@ -115,6 +118,7 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
     },
     {
       name: "Banco Central do Brasil (SCR)",
+      url: "https://registrato.bcb.gov.br/",
       target: "Sistema Registrato & SCR",
       tag: "RISCO REGULATÓRIO & BACEN",
       scope: "Perícia e requisição formal de baixa de operações classificadas indevidamente como prejuízo (Prejuízo V / V1) e créditos prescritos.",
@@ -174,7 +178,7 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
       <div className="container-xl">
         
         {/* Header da Seção */}
-        <div ref={headerRef} className={`fade-up${headerInView ? ' in-view' : ''}`} style={{ maxWidth: '840px', marginBottom: '3.5rem' }}>
+        <div ref={headerRef} className={`fade-up${headerInView ? ' in-view' : ''}`} style={{ maxWidth: '840px', marginBottom: '2.2rem' }}>
           <span className="badge-institutional" style={{ marginBottom: '0.9rem' }}>
             REGULARIZAÇÃO DE CRÉDITO • PF &amp; PJ
           </span>
@@ -186,166 +190,24 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
           </p>
         </div>
 
-        {/* 1. As 4 Instituições Oficiais */}
-        <div style={{ marginBottom: '3.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
-            <Building2 size={18} color="var(--gold-primary)" />
-            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 600 }}>
-              Instituições Abrangidas &amp; Escopo de Atualização
-            </h3>
-          </div>
-
-          <div ref={institutionsRef} className="grid-2" style={{ gap: '1.5rem' }}>
-            {institutions.map((inst, idx) => (
-              <div 
-                key={idx} 
-                className={`advisory-card fade-up fade-up-delay-${idx % 2}${institutionsInView ? ' in-view' : ''}`}
-                style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-              >
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.85rem' }}>
-                    <div>
-                      <h4 style={{ color: '#FFFFFF', fontSize: '1.2rem', marginBottom: '0.2rem' }}>
-                        {inst.name}
-                      </h4>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--gold-light)', fontWeight: 600 }}>
-                        {inst.target}
-                      </span>
-                    </div>
-                    <span style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 700,
-                      letterSpacing: '0.06em',
-                      padding: '0.3rem 0.65rem',
-                      borderRadius: '4px',
-                      background: inst.badgeColor,
-                      color: '#E2E8F0',
-                      border: '1px solid rgba(255,255,255,0.1)'
-                    }}>
-                      {inst.tag}
-                    </span>
-                  </div>
-
-                  <p style={{ fontSize: '0.88rem', color: '#94A3B8', lineHeight: 1.6, marginBottom: '1rem' }}>
-                    {inst.scope}
-                  </p>
-                </div>
-
-                <div style={{
-                  padding: '0.75rem 0.9rem',
-                  borderRadius: '6px',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(197, 168, 105, 0.15)',
-                  fontSize: '0.82rem',
-                  color: '#CBD5E1',
-                  lineHeight: 1.5
-                }}>
-                  <strong style={{ color: 'var(--gold-light)' }}>Impacto Prático: </strong>
-                  {inst.impact}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 2. Vantagens Estratégicas para o Cliente Final */}
-        <div style={{ marginBottom: '3.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
-            <TrendingUp size={18} color="var(--gold-primary)" />
-            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 600 }}>
-              Vantagens para Companhias e Sócios
-            </h3>
-          </div>
-
-          <div ref={advantagesRef} className="grid-2" style={{ gap: '1.5rem' }}>
-            {advantages.map((adv, idx) => {
-              const IconComp = adv.icon;
-              return (
-                <div key={idx} className={`advisory-card fade-up fade-up-delay-${idx % 2}${advantagesInView ? ' in-view' : ''}`}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                    <div style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '8px',
-                      background: 'rgba(197, 168, 105, 0.1)',
-                      border: '1px solid rgba(197, 168, 105, 0.25)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}>
-                      <IconComp size={18} color="var(--gold-primary)" />
-                    </div>
-                    <h4 style={{ color: '#FFFFFF', fontSize: '1.05rem', margin: 0 }}>
-                      {adv.title}
-                    </h4>
-                  </div>
-                  <p style={{ fontSize: '0.88rem', color: '#94A3B8', lineHeight: 1.6, margin: 0 }}>
-                    {adv.desc}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 3. Marco Regulatório & Fundamentação Jurídica */}
-        <div style={{ marginBottom: '3rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
-            <Scale size={18} color="var(--gold-primary)" />
-            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 600 }}>
-              Fundamentação Jurídica &amp; Marco Legal Vigente
-            </h3>
-          </div>
-
-          <div ref={legalRef} className="grid-2" style={{ gap: '1.25rem' }}>
-            {legalBases.map((base, idx) => (
-              <div 
-                key={idx} 
-                style={{
-                  background: 'rgba(15, 23, 42, 0.4)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '1.25rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.4rem'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--gold-light)', fontWeight: 700, letterSpacing: '0.04em' }}>
-                    {base.code}
-                  </span>
-                  <FileCheck size={14} color="var(--gold-primary)" />
-                </div>
-                <h5 style={{ color: '#FFFFFF', fontSize: '0.98rem', margin: 0, fontWeight: 600 }}>
-                  {base.name}
-                </h5>
-                <p style={{ color: '#94A3B8', fontSize: '0.84rem', lineHeight: 1.55, margin: 0 }}>
-                  {base.detail}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 4. Onboarding Guiado & Coleta Segura de Birôs (LGPD) */}
+        {/* 0. ACESSO RÁPIDO & CADASTRO GUIADO NOS BIRÔS (LOGO NO TOPO) */}
         <div style={{
-          background: 'rgba(11, 15, 25, 0.85)',
-          border: '1px solid rgba(197, 168, 105, 0.35)',
+          background: 'rgba(11, 15, 25, 0.92)',
+          border: '1.5px solid rgba(197, 168, 105, 0.5)',
           borderRadius: '12px',
           padding: '2rem',
-          marginBottom: '2.5rem'
+          marginBottom: '3rem',
+          boxShadow: '0 10px 30px rgba(0, 0, 0, 0.35)'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
             <Lock size={18} color="var(--gold-primary)" />
             <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700, margin: 0 }}>
-              Cadastro Guiado nos Birôs &amp; Envio Seguro para Auditoria (LGPD)
+              Acesso Direto aos 4 Birôs &amp; Envio Seguro para Auditoria (LGPD)
             </h3>
           </div>
           <p style={{ color: '#94A3B8', fontSize: '0.88rem', lineHeight: 1.6, marginBottom: '1.25rem' }}>
-            <strong style={{ color: '#E2E8F0' }}>Passo 1:</strong> Acesse os portais oficiais abaixo para criar ou confirmar sua conta.{' '}
-            <strong style={{ color: '#E2E8F0' }}>Passo 2:</strong> Preencha seus dados no formulário seguro abaixo com aceite LGPD para integração automática na nossa mesa pericial.
+            <strong style={{ color: '#E2E8F0' }}>Passo 1:</strong> Clique abaixo para abrir os portais oficiais (Serasa, Boa Vista, Quod e Banco Central).{' '}
+            <strong style={{ color: '#E2E8F0' }}>Passo 2:</strong> Preencha seus dados no formulário seguro logo abaixo para envio automático à nossa mesa pericial.
           </p>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
@@ -364,17 +226,17 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '0.45rem',
-                  padding: '0.55rem 1rem',
+                  padding: '0.65rem 1.15rem',
                   borderRadius: '8px',
-                  background: 'rgba(197, 168, 105, 0.12)',
-                  border: '1px solid rgba(197, 168, 105, 0.35)',
-                  color: '#FDE68A',
-                  fontSize: '0.82rem',
+                  background: 'linear-gradient(135deg, rgba(197, 168, 105, 0.22), rgba(197, 168, 105, 0.1))',
+                  border: '1px solid rgba(197, 168, 105, 0.5)',
+                  color: '#FEF08A',
+                  fontSize: '0.85rem',
                   fontWeight: 700,
                   textDecoration: 'none'
                 }}
               >
-                {portal.label} <ExternalLink size={13} />
+                {portal.label} <ExternalLink size={14} />
               </a>
             ))}
           </div>
@@ -497,6 +359,174 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
               </button>
             </div>
           </form>
+        </div>
+
+        {/* 1. As 4 Instituições Oficiais */}
+        <div style={{ marginBottom: '3.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
+            <Building2 size={18} color="var(--gold-primary)" />
+            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 600 }}>
+              Instituições Abrangidas &amp; Escopo de Atualização
+            </h3>
+          </div>
+
+          <div ref={institutionsRef} className="grid-2" style={{ gap: '1.5rem' }}>
+            {institutions.map((inst, idx) => (
+              <div 
+                key={idx} 
+                className={`advisory-card fade-up fade-up-delay-${idx % 2}${institutionsInView ? ' in-view' : ''}`}
+                style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+              >
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.85rem' }}>
+                    <div>
+                      <h4 style={{ color: '#FFFFFF', fontSize: '1.2rem', marginBottom: '0.2rem' }}>
+                        {inst.name}
+                      </h4>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--gold-light)', fontWeight: 600 }}>
+                        {inst.target}
+                      </span>
+                    </div>
+                    <span style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.06em',
+                      padding: '0.3rem 0.65rem',
+                      borderRadius: '4px',
+                      background: inst.badgeColor,
+                      color: '#E2E8F0',
+                      border: '1px solid rgba(255,255,255,0.1)'
+                    }}>
+                      {inst.tag}
+                    </span>
+                  </div>
+
+                  <p style={{ fontSize: '0.88rem', color: '#94A3B8', lineHeight: 1.6, marginBottom: '1rem' }}>
+                    {inst.scope}
+                  </p>
+                </div>
+
+                <div style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '6px',
+                  background: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid rgba(197, 168, 105, 0.15)',
+                  fontSize: '0.82rem',
+                  color: '#CBD5E1',
+                  lineHeight: 1.5
+                }}>
+                  <strong style={{ color: 'var(--gold-light)' }}>Impacto Prático: </strong>
+                  {inst.impact}
+                </div>
+
+                {inst.url && (
+                  <a
+                    href={inst.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      marginTop: '0.9rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.45rem',
+                      padding: '0.55rem 0.95rem',
+                      borderRadius: '6px',
+                      background: 'rgba(197, 168, 105, 0.14)',
+                      border: '1px solid rgba(197, 168, 105, 0.4)',
+                      color: '#FEF08A',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      textDecoration: 'none'
+                    }}
+                  >
+                    Acessar {inst.name} <ExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 2. Vantagens Estratégicas para o Cliente Final */}
+        <div style={{ marginBottom: '3.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
+            <TrendingUp size={18} color="var(--gold-primary)" />
+            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 600 }}>
+              Vantagens para Companhias e Sócios
+            </h3>
+          </div>
+
+          <div ref={advantagesRef} className="grid-2" style={{ gap: '1.5rem' }}>
+            {advantages.map((adv, idx) => {
+              const IconComp = adv.icon;
+              return (
+                <div key={idx} className={`advisory-card fade-up fade-up-delay-${idx % 2}${advantagesInView ? ' in-view' : ''}`}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      background: 'rgba(197, 168, 105, 0.1)',
+                      border: '1px solid rgba(197, 168, 105, 0.25)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}>
+                      <IconComp size={18} color="var(--gold-primary)" />
+                    </div>
+                    <h4 style={{ color: '#FFFFFF', fontSize: '1.05rem', margin: 0 }}>
+                      {adv.title}
+                    </h4>
+                  </div>
+                  <p style={{ fontSize: '0.88rem', color: '#94A3B8', lineHeight: 1.6, margin: 0 }}>
+                    {adv.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 3. Marco Regulatório & Fundamentação Jurídica */}
+        <div style={{ marginBottom: '3rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
+            <Scale size={18} color="var(--gold-primary)" />
+            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 600 }}>
+              Fundamentação Jurídica &amp; Marco Legal Vigente
+            </h3>
+          </div>
+
+          <div ref={legalRef} className="grid-2" style={{ gap: '1.25rem' }}>
+            {legalBases.map((base, idx) => (
+              <div 
+                key={idx} 
+                style={{
+                  background: 'rgba(15, 23, 42, 0.4)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '1.25rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.4rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--gold-light)', fontWeight: 700, letterSpacing: '0.04em' }}>
+                    {base.code}
+                  </span>
+                  <FileCheck size={14} color="var(--gold-primary)" />
+                </div>
+                <h5 style={{ color: '#FFFFFF', fontSize: '0.98rem', margin: 0, fontWeight: 600 }}>
+                  {base.name}
+                </h5>
+                <p style={{ color: '#94A3B8', fontSize: '0.84rem', lineHeight: 1.55, margin: 0 }}>
+                  {base.detail}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Rodapé da Seção com Ações Elegantes */}
