@@ -453,7 +453,8 @@ async function processBirosFinalizado(pacote, awsLeadId = '') {
     origem: 'BIROS_PRIVADO_FINALIZADO'
   });
 
-  // 3. Monta link oficial da Planilha de Cadastro já com dados iniciais + senhas importadas
+  // 3. Monta link oficial da Planilha de Cadastro já com dados iniciais + senhas importadas (telefone SEM 55)
+  const telNacional = (clientDigits.startsWith('55') && clientDigits.length >= 12) ? clientDigits.slice(2) : clientDigits;
   const baseUrl = process.env.PUBLIC_PORTAL_URL || 'https://www.mouratoassociados.com.br';
   const qs = new URLSearchParams({
     protocolo: proto,
@@ -462,11 +463,11 @@ async function processBirosFinalizado(pacote, awsLeadId = '') {
     empresa,
     cnpj,
     cpf,
-    telefone: clientDigits,
+    telefone: telNacional,
     email,
-    serasa_login: creds.serasaLogin || '',
+    serasa_login: creds.serasaLogin || cpf || '',
     serasa_senha: creds.serasaSenha || '',
-    boavista_login: creds.boaVistaLogin || '',
+    boavista_login: creds.boaVistaLogin || cpf || '',
     boavista_senha: creds.boaVistaSenha || '',
     quod_login: creds.quodLogin || '',
     quod_senha: creds.quodSenha || ''
@@ -565,8 +566,12 @@ async function pollAwsLeadsQueue() {
               continue;
             }
 
-            // Anti-eco: ignora eventos simples de aceite LGPD/clique sem finalização
-            if (lead.tipo === 'autorizacao_biros_lgpd' || lead.tipo === 'acesso_portal_biro') {
+            // Anti-eco: ignora eventos simples de aceite LGPD/clique e conclusão de planilha (evita mensagens extras)
+            if (
+              lead.tipo === 'autorizacao_biros_lgpd' ||
+              lead.tipo === 'acesso_portal_biro' ||
+              lead.pratica === 'onboarding_ficha'
+            ) {
               notifiedIds.add(leadId);
               saveNotifiedCache();
               continue;
@@ -1110,7 +1115,8 @@ async function connectToWhatsApp() {
           const leadCnpj = (matchedLead.cnpj || '').trim();
           const leadCpf = (matchedLead.cpf || '').trim();
           const leadEmail = (matchedLead.email || '').trim();
-          const leadTel = (matchedLead.telefone || senderDigits || '').trim();
+          const rawLeadTel = String(matchedLead.telefone || senderDigits || '').replace(/\D/g, '');
+          const leadTel = (rawLeadTel.startsWith('55') && rawLeadTel.length >= 12) ? rawLeadTel.slice(2) : rawLeadTel;
 
           const baseUrl = process.env.PUBLIC_PORTAL_URL || 'https://www.mouratoassociados.com.br';
           const qs = new URLSearchParams({
@@ -1418,39 +1424,11 @@ _Mica • Atendimento Corporativo — Mourato & Associados_`;
           }
         }
 
-        // DISPARO OFICIAL PARA O WHATSAPP DO CLIENTE (Mica solicitando Consentimento LGPD)
+        // Sem disparo repetido ao cliente após a planilha (fluxo já encerrado na entrega do link da planilha)
         let clientDigits = (telefone || '').replace(/\D/g, '');
         if (clientDigits.length < 10) clientDigits = TEST_CLIENT_PHONE;
         if (!clientDigits.startsWith('55')) clientDigits = '55' + clientDigits;
-
-        const msgCliente = 
-`Olá, *${nome}*! Aqui é a *Mica*, secretária executiva da *Mourato & Associados*. 👩‍💼
-
-Confirmamos o recebimento da sua Ficha Cadastral com sucesso!
-📋 *Protocolo Oficial:* ${protocolo}
-🏢 *Empresa:* ${empresa || 'Pessoa Física'}
-
-Para darmos continuidade ao atendimento e à estruturação do seu crédito, você autoriza o nosso departamento de inteligência pericial a realizar as consultas cadastrais públicas da sua empresa (Receita Federal, certidões e regularidade)?
-
-Responda diretamente com:
-👉 *[ SIM ]* para autorizar e avançar
-👉 *[ NÃO ]* para encerrar`;
-
-        if (isConnected && sock) {
-          try {
-            let clientJid = `${clientDigits}@s.whatsapp.net`;
-            try {
-              const checkCli = await sock.onWhatsApp(clientDigits);
-              if (Array.isArray(checkCli) && checkCli[0]?.exists && checkCli[0]?.jid) {
-                clientJid = checkCli[0].jid;
-              }
-            } catch (_) {}
-            await sock.sendMessage(clientJid, { text: msgCliente });
-            writeMicaLog(`📲 [DISPARO CLIENTE] Mensagem de protocolo e consentimento entregue para ${clientDigits}!`);
-          } catch (errCli) {
-            writeMicaLog(`⚠️ Falha ao enviar para cliente ${clientDigits}: ${errCli.message}`);
-          }
-        }
+        writeMicaLog(`✅ [FICHA CONCLUÍDA] Fluxo do cliente ${clientDigits} finalizado sem mensagens extras.`);
 
         // Armazena no estado ativo para responder ao consentimento SIM via WhatsApp (Zero CNPJ inventado)
         const cnpjReal = String(data.cnpj || data.payload?.empresa?.cnpj || '').replace(/\D/g, '');

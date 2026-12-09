@@ -27,6 +27,12 @@ import {
   TEIA_IFRAME_URL
 } from '../services/onboardingService';
 
+const stripBrazilCode = (tel) => {
+  const digits = String(tel || '').replace(/\D/g, '');
+  if (digits.startsWith('55') && digits.length >= 12) return digits.slice(2);
+  return digits || String(tel || '');
+};
+
 const getQueryParams = () => {
   if (typeof window === 'undefined') return {};
   const p = new URLSearchParams(window.location.search);
@@ -35,7 +41,7 @@ const getQueryParams = () => {
     empresa: p.get('empresa') || '',
     cnpj: p.get('cnpj') || '',
     cpf: p.get('cpf') || '',
-    telefone: p.get('telefone') || '',
+    telefone: stripBrazilCode(p.get('telefone') || ''),
     email: p.get('email') || '',
     protocolo: p.get('protocolo') || '',
     token: p.get('token') || '',
@@ -735,7 +741,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                   const url = new URL(TEIA_IFRAME_URL, window.location.origin);
                   const currentNome = resolvedLead?.nome || leadParams.nome;
                   const currentEmpresa = resolvedLead?.empresa || leadParams.empresa;
-                  const currentTelefone = resolvedLead?.telefone || leadParams.telefone;
+                  const currentTelefone = stripBrazilCode(resolvedLead?.telefone || leadParams.telefone);
                   const currentEmail = resolvedLead?.email || leadParams.email;
                   const currentToken = resolvedLead?.token || leadParams.token;
                   const currentLeadId = resolvedLead?.id || leadParams.leadId;
@@ -789,10 +795,10 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                 <div>
                   <h4 style={{ color: '#FFFFFF', margin: 0, fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <FileText size={17} color="var(--gold-primary)" />
-                    Anexar Extratos &amp; Documentos Oficiais (PDF)
+                    Anexar Documento de Identificação (RG ou CNH)
                   </h4>
                   <p style={{ color: '#94A3B8', fontSize: '0.76rem', margin: '0.2rem 0 0' }}>
-                    Extratos do Quod, Bacen SCR ou outros relatórios serão vinculados diretamente à sua ficha.
+                    Envie a foto ou PDF do seu RG ou CNH (frente e verso) para validação do cadastro.
                   </p>
                 </div>
 
@@ -806,12 +812,12 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                   }}
                 >
                   <UploadCloud size={18} />
-                  Anexar PDF
+                  Anexar RG / CNH
                   <input
                     type="file"
-                    accept="application/pdf,.pdf"
+                    accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png"
                     multiple
-                    onChange={(e) => handleFileUpload(e, 'pdf')}
+                    onChange={(e) => handleFileUpload(e, 'rg_cnh')}
                     style={{ display: 'none' }}
                   />
                 </label>

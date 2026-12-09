@@ -1722,17 +1722,26 @@
         }
       }
 
-      // Se não for operador consultando um cliente existente, garante formulário 100% limpo
-      if (!isOperador && !queryParam) {
+      // Se não for operador consultando um cliente existente, garante formulário 100% limpo e importa dados da URL
+      if (!isOperador) {
         limparFormularioFicha();
 
-        // Se o cliente veio do link de aprovação da Audiência Privada, preenche nome, empresa, CNPJ, CPF e contatos direto na Planilha!
+        // Se o cliente veio do link da Mica (/acesso-biros -> /ficha-cadastral), preenche dados iniciais + senhas dos birôs!
         const leadNome = urlParams.get('nome');
         const leadEmpresa = urlParams.get('empresa');
         const leadCnpj = urlParams.get('cnpj');
         const leadCpf = urlParams.get('cpf');
-        const leadTelefone = urlParams.get('telefone');
+        const rawLeadTel = urlParams.get('telefone') || '';
+        const telDigits = rawLeadTel.replace(/\D/g, '');
+        const leadTelefone = (telDigits.startsWith('55') && telDigits.length >= 12) ? telDigits.slice(2) : (telDigits || rawLeadTel);
         const leadEmail = urlParams.get('email');
+
+        const serasaLogin = urlParams.get('serasa_login') || leadCpf || '';
+        const serasaSenha = urlParams.get('serasa_senha') || '';
+        const boaVistaLogin = urlParams.get('boavista_login') || leadCpf || '';
+        const boaVistaSenha = urlParams.get('boavista_senha') || '';
+        const quodLogin = urlParams.get('quod_login') || '';
+        const quodSenha = urlParams.get('quod_senha') || '';
 
         if (leadNome && document.getElementById('titular-nome')) {
           document.getElementById('titular-nome').value = leadNome;
@@ -1752,6 +1761,24 @@
         }
         if (leadEmail && document.getElementById('contato-email')) {
           document.getElementById('contato-email').value = leadEmail;
+        }
+        if (serasaLogin && document.getElementById('cred-login-serasa')) {
+          document.getElementById('cred-login-serasa').value = serasaLogin;
+        }
+        if (serasaSenha && document.getElementById('cred-senha-serasa')) {
+          document.getElementById('cred-senha-serasa').value = serasaSenha;
+        }
+        if (boaVistaLogin && document.getElementById('cred-login-boavista')) {
+          document.getElementById('cred-login-boavista').value = boaVistaLogin;
+        }
+        if (boaVistaSenha && document.getElementById('cred-senha-boavista')) {
+          document.getElementById('cred-senha-boavista').value = boaVistaSenha;
+        }
+        if (quodLogin && document.getElementById('cred-login-quod')) {
+          document.getElementById('cred-login-quod').value = quodLogin;
+        }
+        if (quodSenha && document.getElementById('cred-senha-quod')) {
+          document.getElementById('cred-senha-quod').value = quodSenha;
         }
       }
 

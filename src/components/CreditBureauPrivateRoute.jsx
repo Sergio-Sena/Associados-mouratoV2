@@ -102,6 +102,15 @@ export const CreditBureauPrivateRoute = () => {
 
     setParams({ protocolo, token, nome, empresa, cnpj, cpf, telefone, email });
 
+    // Importa automaticamente o CPF já informado no cadastro inicial para Serasa e Boa Vista
+    if (cpf) {
+      setCredenciais((prev) => ({
+        ...prev,
+        serasaLogin: prev.serasaLogin || cpf,
+        boaVistaLogin: prev.boaVistaLogin || cpf
+      }));
+    }
+
     if (protocolo || token) {
       const storageKey = `mourato_biros_auth_${protocolo || token}`;
       if (sessionStorage.getItem(storageKey) === '1') {
@@ -170,6 +179,9 @@ export const CreditBureauPrivateRoute = () => {
 
     const nowIso = new Date().toISOString();
     const protocoloFinal = params.protocolo || params.token;
+    const rawTelDigits = String(params.telefone || '').replace(/\D/g, '');
+    const telSem55 = (rawTelDigits.startsWith('55') && rawTelDigits.length >= 12) ? rawTelDigits.slice(2) : rawTelDigits;
+
     const pacoteBiros = {
       protocolo: protocoloFinal,
       token: params.token || protocoloFinal,
@@ -177,7 +189,7 @@ export const CreditBureauPrivateRoute = () => {
       cnpj: params.cnpj || '',
       nome: params.nome || 'Cliente Autorizado',
       cpf: params.cpf || '',
-      telefone: params.telefone || '',
+      telefone: telSem55 || params.telefone || '',
       email: params.email || '',
       aceiteLgpd: true,
       finalizadoEm: nowIso,
