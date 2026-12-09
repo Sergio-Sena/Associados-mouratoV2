@@ -43,6 +43,7 @@ let latestPendingLead = null;
 const clientStageMap = new Map(); // sender/phone -> 'TARIFA_800' | 'ENQUETE_BIROS' | 'AGUARDANDO_SENHAS' | 'DONE'
 const pollMetaMap = new Map(); // pollMsgId -> { sender, senderDigits, pushName, message }
 const questaoHandoffQueue = []; // Pacotes estruturados coletados pela Mica prontos para o Questão
+const finalizedBirosProtocols = new Set(); // Evita disparo duplicado de finalização de birôs
 
 // Garante diretórios separados (AUTH_DIR isolado de DATA_DIR para nunca perder histórico/cache em relogin)
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -394,6 +395,154 @@ Responda diretamente:
   return anySuccess;
 }
 
+// 🔐 Processa a FINALIZAÇÃO dos Birôs (importa senhas + dados iniciais e envia botão da Planilha no WhatsApp)
+async function processBirosFinalizado(pacote, awsLeadId = '') {
+  if (!pacote) return { ok: false, error: 'Pacote vazio' };
+
+  const proto = String(pacote.protocolo || pacote.token || awsLeadId || `MA-${Date.now()}`).trim();
+  const dedupKey = `biros_done_${proto}`;
+  if (finalizedBirosProtocols.has(dedupKey) || (awsLeadId && notifiedIds.has(awsLeadId))) {
+    return { ok: true, alreadyProcessed: true };
+  }
+  finalizedBirosProtocols.add(dedupKey);
+
+  const nome = String(pacote.nome || 'Cliente').trim();
+  const empresa = String(pacote.empresa || 'Empresa').trim();
+  const cnpj = String(pacote.cnpj || '').trim();
+  const cpf = String(pacote.cpf || '').trim();
+  const email = String(pacote.email || '').trim();
+  const creds = pacote.credenciais || {};
+
+  let clientDigits = String(pacote.telefone || '').replace(/\D/g, '');
+  if (clientDigits.length < 10) clientDigits = TEST_CLIENT_PHONE;
+  if (!clientDigits.startsWith('55')) clientDigits = '55' + clientDigits;
+
+  // 1. Persiste senhas + dados iniciais na base oficial (Database/onboarding_biros_recebidos.json)
+  try {
+    const dbDir = 'C:\\Teia de arranha\\Database';
+    if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
+    const dbFile = path.join(dbDir, 'onboarding_biros_recebidos.json');
+    let existing = [];
+    if (fs.existsSync(dbFile)) {
+      try { existing = JSON.parse(fs.readFileSync(dbFile, 'utf8')); } catch (_) { existing = []; }
+    }
+    if (!Array.isArray(existing)) existing = [];
+    existing.unshift({
+      ...pacote,
+      protocolo: proto,
+      telefone: clientDigits,
+      importadoPelaMicaEm: new Date().toISOString()
+    });
+    fs.writeFileSync(dbFile, JSON.stringify(existing.slice(0, 500), null, 2), 'utf8');
+  } catch (errDb) {
+    writeMicaLog(`⚠️ [BIROS FINALIZADO] Falha ao salvar JSON local: ${errDb.message}`);
+  }
+
+  // 2. Enfileira pacote completo com senhas para o Questão
+  enqueueForQuestao({
+    lead_id: awsLeadId || proto,
+    protocolo: proto,
+    nome,
+    empresa,
+    cnpj,
+    cpf,
+    telefone: clientDigits,
+    email,
+    credenciais_biros: creds,
+    etapa_mica: 'PLANILHA_ENVIADA',
+    origem: 'BIROS_PRIVADO_FINALIZADO'
+  });
+
+  // 3. Monta link oficial da Planilha de Cadastro já com dados iniciais + senhas importadas
+  const baseUrl = process.env.PUBLIC_PORTAL_URL || 'https://www.mouratoassociados.com.br';
+  const qs = new URLSearchParams({
+    protocolo: proto,
+    token: String(pacote.token || proto),
+    nome,
+    empresa,
+    cnpj,
+    cpf,
+    telefone: clientDigits,
+    email,
+    serasa_login: creds.serasaLogin || '',
+    serasa_senha: creds.serasaSenha || '',
+    boavista_login: creds.boaVistaLogin || '',
+    boavista_senha: creds.boaVistaSenha || '',
+    quod_login: creds.quodLogin || '',
+    quod_senha: creds.quodSenha || ''
+  });
+  const linkPlanilha = `${baseUrl}/ficha-cadastral?${qs.toString()}`;
+
+  // 4. Finaliza o atendimento enviando o botão/link da Planilha no WhatsApp do cliente
+  let clientSent = false;
+  if (isConnected && sock) {
+    try {
+      let clientJid = `${clientDigits}@s.whatsapp.net`;
+      try {
+        const checkCli = await sock.onWhatsApp(clientDigits);
+        if (Array.isArray(checkCli) && checkCli[0]?.exists && checkCli[0]?.jid) {
+          clientJid = checkCli[0].jid;
+        }
+      } catch (_) {}
+
+      setClientStage(clientJid, clientDigits, 'DONE');
+
+      const msgFinalizacaoCliente =
+`✅ *Recebemos seus acessos dos birôs com sucesso, ${nome}!*
+
+📋 *Protocolo Oficial:* ${proto}
+🏢 *Empresa:* ${empresa}
+🔐 *Status:* Dados iniciais e credenciais (*Serasa e Boa Vista*) já importados automaticamente para a sua planilha!
+
+Para concluir esta etapa, clique no botão abaixo e preencha a sua *Planilha Oficial de Cadastro*:
+
+👉 *[ PREENCHER PLANILHA DE CADASTRO ]*
+${linkPlanilha}
+
+Assim que finalizar a planilha, nossa equipe inicia imediatamente a auditoria pericial.
+_Atendimento concluído nesta etapa — Mica | Mourato & Associados Ltda_`;
+
+      await sock.sendMessage(clientJid, { text: msgFinalizacaoCliente });
+      clientSent = true;
+      writeMicaLog(`🎉 [BIROS FINALIZADO -> PLANILHA ENVIADA] Link da Planilha entregue no WhatsApp de ${clientDigits} (${proto})!`);
+    } catch (errCli) {
+      writeMicaLog(`⚠️ [BIROS FINALIZADO] Falha ao enviar planilha para cliente ${clientDigits}: ${errCli.message}`);
+    }
+
+    // 5. Notifica o Diretor Mourato no WhatsApp
+    try {
+      let dirJid = `${DIRECTOR_PHONE}@s.whatsapp.net`;
+      try {
+        const checkDir = await sock.onWhatsApp(DIRECTOR_PHONE);
+        if (Array.isArray(checkDir) && checkDir[0]?.exists && checkDir[0]?.jid) {
+          dirJid = checkDir[0].jid;
+        }
+      } catch (_) {}
+
+      await sock.sendMessage(dirJid, {
+        text:
+`🔐 *[MICA — BIRÔS FINALIZADOS & PLANILHA ENVIADA]*
+
+👤 *Cliente:* ${nome}
+🏢 *Empresa:* ${empresa}
+📋 *Protocolo:* ${proto}
+✅ *Serasa:* ${creds.serasaLogin ? 'Informado' : 'Pendente'}
+✅ *Boa Vista:* ${creds.boaVistaLogin ? 'Informado' : 'Pendente'}
+🔹 *Quod:* ${creds.quodLogin ? 'Informado' : 'Não informado (opcional)'}
+
+📥 Senhas e dados iniciais já importados. Botão da Planilha enviado no WhatsApp do cliente.`
+      });
+    } catch (_) {}
+  }
+
+  if (awsLeadId) {
+    notifiedIds.add(awsLeadId);
+    saveNotifiedCache();
+  }
+
+  return { ok: true, clientSent, linkPlanilha, protocolo: proto };
+}
+
 // ☁️ Monitoramento contínuo da nuvem AWS em tempo real (vigilância a cada 4 segundos)
 async function pollAwsLeadsQueue() {
   if (isPollingAws) return;
@@ -415,6 +564,38 @@ async function pollAwsLeadsQueue() {
               // Não marca como notificado enquanto WhatsApp estiver offline; reprocessa assim que reconectar!
               continue;
             }
+
+            // Anti-eco: ignora eventos simples de aceite LGPD/clique sem finalização
+            if (lead.tipo === 'autorizacao_biros_lgpd' || lead.tipo === 'acesso_portal_biro') {
+              notifiedIds.add(leadId);
+              saveNotifiedCache();
+              continue;
+            }
+
+            // Detecta FINALIZAÇÃO DOS BIRÔS vinda da AWS ([BIROS_FINALIZADO]{...})
+            const rawCtxStr = typeof lead.contexto === 'string' ? lead.contexto : '';
+            if (lead.tipo === 'biros_senhas_finalizado' || lead.status === 'biros_finalizado' || rawCtxStr.startsWith('[BIROS_FINALIZADO]')) {
+              let pacoteParsed = {
+                protocolo: lead.protocolo || `MA-${String(leadId).slice(0, 8).toUpperCase()}`,
+                nome: lead.nome,
+                empresa: lead.empresa,
+                cnpj: lead.cnpj || '',
+                cpf: lead.cpf || '',
+                telefone: lead.telefone,
+                email: lead.email,
+                credenciais: {}
+              };
+              if (rawCtxStr.startsWith('[BIROS_FINALIZADO]')) {
+                try {
+                  const parsed = JSON.parse(rawCtxStr.slice('[BIROS_FINALIZADO]'.length));
+                  pacoteParsed = { ...pacoteParsed, ...parsed };
+                } catch (_) {}
+              }
+              writeMicaLog(`🔐 [VIGIA AWS] Finalização de birôs detectada para "${pacoteParsed.empresa || pacoteParsed.nome}" (${leadId})`);
+              await processBirosFinalizado(pacoteParsed, leadId);
+              continue;
+            }
+
             writeMicaLog(`🔔 [VIGIA AWS] Nova solicitação detectada: "${lead.empresa || lead.nome}" (${leadId})`);
 
             // ⚡ GATILHO PRÓPRIO DO AGENTE QUESTÃO: NOVO CLIENTE DETECTADO NA NUVEM!
@@ -1168,6 +1349,24 @@ const server = http.createServer(async (req, res) => {
 
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end('<p>Gerando QR Code... Aguarde alguns segundos e recarregue a página.</p>');
+  }
+
+  // Endpoint Oficial: Recebe finalização dos Birôs (Login/Senha Serasa, Boa Vista, Quod) e dispara botão da Planilha no WhatsApp
+  if (url.pathname === '/api/mica/biros-finalizado' && req.method === 'POST') {
+    let bodyRaw = '';
+    req.on('data', chunk => { bodyRaw += chunk; });
+    req.on('end', async () => {
+      try {
+        const pacote = JSON.parse(bodyRaw || '{}');
+        const result = await processBirosFinalizado(pacote, '');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+    });
+    return;
   }
 
   // Endpoint Oficial: Ficha Cadastral preenchida e concluída pelo cliente

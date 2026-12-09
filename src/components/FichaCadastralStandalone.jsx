@@ -33,10 +33,19 @@ const getQueryParams = () => {
   return {
     nome: p.get('nome') || '',
     empresa: p.get('empresa') || '',
+    cnpj: p.get('cnpj') || '',
+    cpf: p.get('cpf') || '',
     telefone: p.get('telefone') || '',
     email: p.get('email') || '',
+    protocolo: p.get('protocolo') || '',
     token: p.get('token') || '',
-    leadId: p.get('leadId') || p.get('id') || ''
+    leadId: p.get('leadId') || p.get('id') || '',
+    serasaLogin: p.get('serasa_login') || '',
+    serasaSenha: p.get('serasa_senha') || '',
+    boaVistaLogin: p.get('boavista_login') || '',
+    boaVistaSenha: p.get('boavista_senha') || '',
+    quodLogin: p.get('quod_login') || '',
+    quodSenha: p.get('quod_senha') || ''
   };
 };
 
@@ -736,6 +745,15 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                   if (currentEmail) url.searchParams.set('email', currentEmail);
                   if (currentToken) url.searchParams.set('token', currentToken);
                   if (currentLeadId) url.searchParams.set('leadId', currentLeadId);
+                  if (leadParams.cnpj) url.searchParams.set('cnpj', leadParams.cnpj);
+                  if (leadParams.cpf) url.searchParams.set('cpf', leadParams.cpf);
+                  if (leadParams.protocolo) url.searchParams.set('protocolo', leadParams.protocolo);
+                  if (leadParams.serasaLogin) url.searchParams.set('serasa_login', leadParams.serasaLogin);
+                  if (leadParams.serasaSenha) url.searchParams.set('serasa_senha', leadParams.serasaSenha);
+                  if (leadParams.boaVistaLogin) url.searchParams.set('boavista_login', leadParams.boaVistaLogin);
+                  if (leadParams.boaVistaSenha) url.searchParams.set('boavista_senha', leadParams.boaVistaSenha);
+                  if (leadParams.quodLogin) url.searchParams.set('quod_login', leadParams.quodLogin);
+                  if (leadParams.quodSenha) url.searchParams.set('quod_senha', leadParams.quodSenha);
                   return url.toString();
                 })()}
                 title="Ficha Cadastral Mourato & Associados"

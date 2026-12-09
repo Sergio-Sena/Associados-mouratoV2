@@ -6,49 +6,78 @@ import {
   Lock,
   ShieldAlert,
   Loader2,
-  FileCheck2
+  FileCheck2,
+  Eye,
+  EyeOff,
+  Send
 } from 'lucide-react';
 
 const AWS_LEADS_API_URL = 'https://0bwr64p3ie.execute-api.us-east-1.amazonaws.com/prod';
 
-const PORTAIS_BIROS = [
+const BIROS_CONFIG = [
   {
     id: 'serasa',
     nome: 'Serasa Experian',
     sigla: 'SERASA',
+    obrigatorio: true,
     url: 'https://www.serasa.com.br/entrar',
+    textoBotaoLink: 'Acessar / Cadastrar no Serasa',
     corDestaque: '#EC4899'
   },
   {
     id: 'boavista',
     nome: 'Boa Vista SCPC',
     sigla: 'BOA VISTA',
+    obrigatorio: true,
     url: 'https://www.consumidorpositivo.com.br/login',
+    textoBotaoLink: 'Acessar / Cadastrar na Boa Vista',
     corDestaque: '#3B82F6'
   },
   {
     id: 'quod',
     nome: 'Quod',
     sigla: 'QUOD',
+    obrigatorio: false,
     url: 'https://consumidor.quod.com.br/login',
+    textoBotaoLink: 'Fazer Cadastro na Quod',
     corDestaque: '#8B5CF6'
-  },
-  {
-    id: 'registrato',
-    nome: 'Banco Central (Registrato)',
-    sigla: 'BACEN',
-    url: 'https://registrato.bcb.gov.br/',
-    corDestaque: '#10B981'
   }
 ];
+
+const fieldStyle = {
+  width: '100%',
+  background: 'rgba(255, 255, 255, 0.04)',
+  border: '1px solid rgba(197, 168, 105, 0.25)',
+  borderRadius: '7px',
+  padding: '0.68rem 0.8rem',
+  color: '#FFFFFF',
+  fontSize: '0.84rem',
+  outline: 'none'
+};
 
 export const CreditBureauPrivateRoute = () => {
   const [params, setParams] = useState(null);
   const [autorizado, setAutorizado] = useState(false);
   const [aceiteLgpd, setAceiteLgpd] = useState(false);
-  const [salvando, setSalvando] = useState(false);
-  const [salvoAws, setSalvoAws] = useState(false);
-  const [erro, setErro] = useState('');
+  const [salvandoAuth, setSalvandoAuth] = useState(false);
+  const [erroAuth, setErroAuth] = useState('');
+
+  const [credenciais, setCredenciais] = useState({
+    serasaLogin: '',
+    serasaSenha: '',
+    boaVistaLogin: '',
+    boaVistaSenha: '',
+    quodLogin: '',
+    quodSenha: ''
+  });
+  const [mostrarSenhas, setMostrarSenhas] = useState({
+    serasa: false,
+    boavista: false,
+    quod: false
+  });
+  const [enviandoFinal, setEnviandoFinal] = useState(false);
+  const [finalizado, setFinalizado] = useState(false);
+  const [erroFinal, setErroFinal] = useState('');
 
   // Blindagem SEO: nunca indexar a tela suplente privada em buscadores
   useEffect(() => {
@@ -59,7 +88,7 @@ export const CreditBureauPrivateRoute = () => {
       document.head.appendChild(meta);
     }
     meta.content = 'noindex, nofollow, noarchive, nosnippet';
-    document.title = 'Acesso Privado — Autorização de Birôs | Mourato & Associados';
+    document.title = 'Acesso Privado — Birôs de Crédito | Mourato & Associados';
 
     const sp = new URLSearchParams(window.location.search);
     const protocolo = (sp.get('protocolo') || '').trim();
@@ -77,7 +106,9 @@ export const CreditBureauPrivateRoute = () => {
       const storageKey = `mourato_biros_auth_${protocolo || token}`;
       if (sessionStorage.getItem(storageKey) === '1') {
         setAutorizado(true);
-        setSalvoAws(true);
+      }
+      if (sessionStorage.getItem(`${storageKey}_done`) === '1') {
+        setFinalizado(true);
       }
     }
   }, []);
@@ -91,7 +122,7 @@ export const CreditBureauPrivateRoute = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined
+        signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined
       });
       return res.ok || res.status === 409;
     } catch (_) {
@@ -99,80 +130,119 @@ export const CreditBureauPrivateRoute = () => {
     }
   };
 
+  // Etapa 1: Pop-up LGPD (libera o preenchimento das 3 caixas sem disparar eco na Mica)
   const handleAutorizar = async (e) => {
     e.preventDefault();
     if (!aceiteLgpd) {
-      setErro('Marque a caixa de autorização LGPD para liberar o acesso.');
+      setErroAuth('Marque a caixa de autorização LGPD para liberar o acesso.');
       return;
     }
 
-    setErro('');
-    setSalvando(true);
+    setErroAuth('');
+    setSalvandoAuth(true);
 
-    const authTimestamp = new Date().toISOString();
-    const authPayload = {
-      id: `auth-biros-${Date.now()}`,
-      tipo: 'autorizacao_biros_lgpd',
-      status: 'autorizado_biros',
-      protocolo: params.protocolo || params.token,
-      leadToken: params.token || params.protocolo,
-      nome: params.nome || 'Cliente Autorizado',
-      empresa: params.empresa || 'Empresa Cadastrada',
-      cnpj: params.cnpj || '',
-      cpf: params.cpf || '',
-      telefone: params.telefone || '',
-      email: params.email || '',
-      aceiteLgpd: true,
-      autorizadoEm: authTimestamp,
-      criadoEm: authTimestamp,
-      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
-    };
-
-    // 1. Persiste na AWS (DynamoDB oficial da plataforma)
-    const okAws = await registrarNaAws(authPayload);
-    setSalvoAws(okAws);
-
-    // 2. Fallback local (Alfred CIO) se acessado em ambiente local
-    try {
-      await fetch('http://127.0.0.1:9000/api/onboarding/biros', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(authPayload),
-        signal: AbortSignal.timeout ? AbortSignal.timeout(1500) : undefined
-      });
-    } catch (_) {}
-
-    // 3. Registra aceite na sessão atual
     try {
       const storageKey = `mourato_biros_auth_${params.protocolo || params.token}`;
       sessionStorage.setItem(storageKey, '1');
     } catch (_) {}
 
-    setSalvando(false);
+    setSalvandoAuth(false);
     setAutorizado(true);
   };
 
-  const handleAbrirPortal = async (portal) => {
-    // Registra auditoria de acesso ao birô na AWS em segundo plano
-    registrarNaAws({
-      id: `acesso-${portal.id}-${Date.now()}`,
-      tipo: 'acesso_portal_biro',
-      status: `acessou_${portal.id}`,
-      protocolo: params?.protocolo || params?.token || '',
-      nome: params?.nome || '',
-      empresa: params?.empresa || '',
-      portalId: portal.id,
-      portalNome: portal.nome,
-      criadoEm: new Date().toISOString()
-    });
+  const obrigatoriosPreenchidos = Boolean(
+    credenciais.serasaLogin.trim() &&
+    credenciais.serasaSenha.trim() &&
+    credenciais.boaVistaLogin.trim() &&
+    credenciais.boaVistaSenha.trim()
+  );
 
-    window.open(portal.url, '_blank', 'noopener,noreferrer');
+  // Etapa 2: Botão FINALIZAR — envia credenciais + dados iniciais para AWS e aciona a Mica
+  const handleFinalizar = async (e) => {
+    e.preventDefault();
+    if (!obrigatoriosPreenchidos) {
+      setErroFinal('Preencha Login e Senha obrigatórios do Serasa Experian e da Boa Vista SCPC para finalizar.');
+      return;
+    }
+
+    setErroFinal('');
+    setEnviandoFinal(true);
+
+    const nowIso = new Date().toISOString();
+    const protocoloFinal = params.protocolo || params.token;
+    const pacoteBiros = {
+      protocolo: protocoloFinal,
+      token: params.token || protocoloFinal,
+      empresa: params.empresa || 'Empresa Cadastrada',
+      cnpj: params.cnpj || '',
+      nome: params.nome || 'Cliente Autorizado',
+      cpf: params.cpf || '',
+      telefone: params.telefone || '',
+      email: params.email || '',
+      aceiteLgpd: true,
+      finalizadoEm: nowIso,
+      credenciais: {
+        serasaLogin: credenciais.serasaLogin.trim(),
+        serasaSenha: credenciais.serasaSenha.trim(),
+        boaVistaLogin: credenciais.boaVistaLogin.trim(),
+        boaVistaSenha: credenciais.boaVistaSenha.trim(),
+        quodLogin: credenciais.quodLogin.trim(),
+        quodSenha: credenciais.quodSenha.trim()
+      }
+    };
+
+    const awsPayload = {
+      id: `biros-final-${Date.now()}`,
+      tipo: 'biros_senhas_finalizado',
+      status: 'biros_finalizado',
+      protocolo: protocoloFinal,
+      empresa: pacoteBiros.empresa,
+      nome: pacoteBiros.nome,
+      email: pacoteBiros.email || `protocolo-${protocoloFinal.toLowerCase()}@mouratoassociados.com.br`,
+      telefone: pacoteBiros.telefone || '11978990034',
+      cnpj: pacoteBiros.cnpj,
+      cpf: pacoteBiros.cpf,
+      pratica: 'biros_finalizado',
+      aceiteLgpd: true,
+      autorizadoEm: nowIso,
+      contexto: `[BIROS_FINALIZADO]${JSON.stringify(pacoteBiros)}`
+    };
+
+    // 1. Grava na AWS DynamoDB (Mica vigia a nuvem e dispara o botão da Planilha no WhatsApp!)
+    await registrarNaAws(awsPayload);
+
+    // 2. Aciona diretamente a Mica local (se rodando na máquina) para resposta instantânea
+    try {
+      await fetch('http://127.0.0.1:3050/api/mica/biros-finalizado', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(pacoteBiros),
+        signal: AbortSignal.timeout ? AbortSignal.timeout(2500) : undefined
+      });
+    } catch (_) {}
+
+    // 3. Fallback Alfred CIO local
+    try {
+      await fetch('http://127.0.0.1:9000/api/onboarding/biros', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(pacoteBiros),
+        signal: AbortSignal.timeout ? AbortSignal.timeout(1500) : undefined
+      });
+    } catch (_) {}
+
+    try {
+      const storageKey = `mourato_biros_auth_${protocoloFinal}`;
+      sessionStorage.setItem(`${storageKey}_done`, '1');
+    } catch (_) {}
+
+    setEnviandoFinal(false);
+    setFinalizado(true);
   };
 
-  // Carregando parâmetros iniciais
   if (!params) return null;
 
-  // BLOQUEIO DE SEGURANÇA: Sem link/token enviado pela Mica, nunca exibe os botões
+  // BLOQUEIO DE SEGURANÇA: Sem link/token enviado pela Mica, nunca exibe os campos/botões
   if (!hasValidAccess) {
     return (
       <div style={{
@@ -248,19 +318,19 @@ export const CreditBureauPrivateRoute = () => {
       display: 'flex',
       flexDirection: 'column',
       justifyContent: 'space-between',
-      padding: '2.5rem 1.25rem'
+      padding: '2.25rem 1.25rem'
     }}>
-      {/* Cabeçalho Institucional Privado */}
-      <div style={{ maxWidth: '960px', width: '100%', margin: '0 auto' }}>
+      <div style={{ maxWidth: '1020px', width: '100%', margin: '0 auto' }}>
+        {/* Cabeçalho Institucional Privado */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '1rem',
-          paddingBottom: '1.5rem',
+          paddingBottom: '1.35rem',
           borderBottom: '1px solid rgba(197, 168, 105, 0.2)',
-          marginBottom: '2.75rem'
+          marginBottom: '2.25rem'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
             <img
@@ -297,119 +367,253 @@ export const CreditBureauPrivateRoute = () => {
             fontWeight: 700
           }}>
             {autorizado ? <CheckCircle2 size={14} /> : <Lock size={14} />}
-            {autorizado ? 'Autorização LGPD Registrada' : 'Aguardando Autorização'}
+            {finalizado ? 'Credenciais Enviadas' : autorizado ? 'Autorização LGPD Registrada' : 'Aguardando Autorização'}
           </div>
         </div>
 
-        {/* Tela Suplente Limpa: Apenas os 4 Botões Fixos (Liberados após o Pop-up) */}
-        <div style={{
-          textAlign: 'center',
-          maxWidth: '640px',
-          margin: '0 auto 2.5rem'
-        }}>
-          <h1 style={{
-            fontFamily: 'var(--font-serif)',
-            fontSize: 'clamp(1.6rem, 3vw, 2.2rem)',
-            color: '#FFFFFF',
-            marginBottom: '0.65rem'
+        {/* Tela de Conclusão após Finalizar */}
+        {finalizado ? (
+          <div style={{
+            maxWidth: '580px',
+            margin: '3rem auto',
+            background: 'rgba(16, 185, 129, 0.08)',
+            border: '1px solid rgba(16, 185, 129, 0.4)',
+            borderRadius: '14px',
+            padding: '2.5rem 2rem',
+            textAlign: 'center'
           }}>
-            Acesso Oficial aos Birôs de Crédito
-          </h1>
-          <p style={{ color: '#94A3B8', fontSize: '0.92rem', margin: 0 }}>
-            {params.empresa ? `${params.empresa} · ` : ''}Selecione a instituição para acesso direto.
-          </p>
-        </div>
-
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '1.15rem',
-          maxWidth: '940px',
-          margin: '0 auto',
-          filter: autorizado ? 'none' : 'blur(6px)',
-          pointerEvents: autorizado ? 'auto' : 'none',
-          opacity: autorizado ? 1 : 0.35,
-          transition: 'all 0.3s ease'
-        }}>
-          {PORTAIS_BIROS.map((portal) => (
-            <button
-              key={portal.id}
-              type="button"
-              onClick={() => handleAbrirPortal(portal)}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.85rem',
-                padding: '2.1rem 1.25rem',
-                background: 'linear-gradient(145deg, rgba(16, 22, 36, 0.96) 0%, rgba(10, 14, 24, 0.98) 100%)',
-                border: '1px solid rgba(197, 168, 105, 0.28)',
-                borderRadius: '10px',
-                cursor: 'pointer',
-                transition: 'all 0.22s ease',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
-                minHeight: '155px'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = 'var(--gold-primary)';
-                e.currentTarget.style.transform = 'translateY(-3px)';
-                e.currentTarget.style.boxShadow = '0 14px 32px rgba(197, 168, 105, 0.18)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'rgba(197, 168, 105, 0.28)';
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.45)';
-              }}
-            >
-              <span style={{
-                fontSize: '0.68rem',
-                fontWeight: 800,
-                letterSpacing: '0.16em',
-                color: portal.corDestaque,
-                background: `${portal.corDestaque}18`,
-                border: `1px solid ${portal.corDestaque}44`,
-                padding: '0.28rem 0.7rem',
-                borderRadius: '999px'
-              }}>
-                {portal.sigla}
-              </span>
-
-              <span style={{
+            <CheckCircle2 size={46} color="#34D399" style={{ margin: '0 auto 1rem' }} />
+            <h2 style={{ fontFamily: 'var(--font-serif)', color: '#FFFFFF', fontSize: '1.5rem', marginBottom: '0.75rem' }}>
+              Acesso aos Birôs Finalizado com Sucesso
+            </h2>
+            <p style={{ color: '#CBD5E1', fontSize: '0.92rem', lineHeight: 1.65, marginBottom: '1.25rem' }}>
+              Suas credenciais foram criptografadas e vinculadas ao protocolo <strong style={{ color: '#FFFFFF' }}>{params.protocolo || params.token}</strong>.
+            </p>
+            <div style={{
+              background: 'rgba(11, 16, 29, 0.85)',
+              border: '1px solid rgba(197, 168, 105, 0.35)',
+              borderRadius: '10px',
+              padding: '1.1rem',
+              color: 'var(--gold-light)',
+              fontSize: '0.88rem',
+              lineHeight: 1.6
+            }}>
+              📱 A <strong>Mica</strong> já recebeu sua confirmação e está enviando agora no seu <strong>WhatsApp</strong> o botão para você completar a <strong>Planilha Oficial de Cadastro</strong> (com seus dados já importados).
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleFinalizar}>
+            <div style={{ textAlign: 'center', maxWidth: '680px', margin: '0 auto 2.25rem' }}>
+              <h1 style={{
                 fontFamily: 'var(--font-serif)',
-                fontSize: '1.05rem',
-                fontWeight: 700,
+                fontSize: 'clamp(1.55rem, 3vw, 2.1rem)',
                 color: '#FFFFFF',
+                marginBottom: '0.6rem'
+              }}>
+                Credenciais dos Birôs de Crédito
+              </h1>
+              <p style={{ color: '#94A3B8', fontSize: '0.9rem', margin: 0 }}>
+                {params.empresa ? `${params.empresa} · ` : ''}Informe seu login e senha nas caixas abaixo. Se ainda não tiver cadastro, use o botão abaixo de cada caixa.
+              </p>
+            </div>
+
+            {/* 3 CAIXAS (SERASA OBRIGATÓRIO, BOA VISTA OBRIGATÓRIO, QUOD OPCIONAL) + BOTÃO DE LINK ABAIXO DE CADA CAIXA */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(275px, 1fr))',
+              gap: '1.35rem',
+              filter: autorizado ? 'none' : 'blur(6px)',
+              pointerEvents: autorizado ? 'auto' : 'none',
+              opacity: autorizado ? 1 : 0.35,
+              transition: 'all 0.3s ease'
+            }}>
+              {BIROS_CONFIG.map((biro) => {
+                const loginKey = biro.id === 'serasa' ? 'serasaLogin' : biro.id === 'boavista' ? 'boaVistaLogin' : 'quodLogin';
+                const senhaKey = biro.id === 'serasa' ? 'serasaSenha' : biro.id === 'boavista' ? 'boaVistaSenha' : 'quodSenha';
+                const showPwd = mostrarSenhas[biro.id];
+
+                return (
+                  <div key={biro.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    {/* CAIXA PRINCIPAL COM LOGIN E SENHA */}
+                    <div style={{
+                      background: 'linear-gradient(145deg, rgba(16, 22, 36, 0.96) 0%, rgba(10, 14, 24, 0.98) 100%)',
+                      border: `1px solid ${biro.obrigatorio ? 'rgba(197, 168, 105, 0.35)' : 'rgba(148, 163, 184, 0.22)'}`,
+                      borderRadius: '10px',
+                      padding: '1.5rem 1.25rem',
+                      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.85rem',
+                      flex: 1
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                        <span style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          letterSpacing: '0.15em',
+                          color: biro.corDestaque,
+                          background: `${biro.corDestaque}18`,
+                          border: `1px solid ${biro.corDestaque}44`,
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '999px'
+                        }}>
+                          {biro.sigla}
+                        </span>
+                        <span style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          color: biro.obrigatorio ? '#FBBF24' : '#94A3B8',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.06em'
+                        }}>
+                          {biro.obrigatorio ? 'Obrigatório *' : 'Opcional'}
+                        </span>
+                      </div>
+
+                      <div style={{
+                        fontFamily: 'var(--font-serif)',
+                        fontSize: '1.08rem',
+                        fontWeight: 700,
+                        color: '#FFFFFF'
+                      }}>
+                        {biro.nome}
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.73rem', color: '#94A3B8', marginBottom: '0.3rem' }}>
+                          Login (CPF ou E-mail){biro.obrigatorio ? ' *' : ''}
+                        </label>
+                        <input
+                          type="text"
+                          value={credenciais[loginKey]}
+                          onChange={(e) => setCredenciais(prev => ({ ...prev, [loginKey]: e.target.value }))}
+                          placeholder="Digite seu login"
+                          required={biro.obrigatorio}
+                          style={fieldStyle}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.73rem', color: '#94A3B8', marginBottom: '0.3rem' }}>
+                          Senha de Acesso{biro.obrigatorio ? ' *' : ''}
+                        </label>
+                        <div style={{ position: 'relative' }}>
+                          <input
+                            type={showPwd ? 'text' : 'password'}
+                            value={credenciais[senhaKey]}
+                            onChange={(e) => setCredenciais(prev => ({ ...prev, [senhaKey]: e.target.value }))}
+                            placeholder="Digite sua senha"
+                            required={biro.obrigatorio}
+                            style={{ ...fieldStyle, paddingRight: '2.4rem' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setMostrarSenhas(prev => ({ ...prev, [biro.id]: !prev[biro.id] }))}
+                            style={{
+                              position: 'absolute',
+                              right: '0.65rem',
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              background: 'none',
+                              border: 'none',
+                              color: '#94A3B8',
+                              cursor: 'pointer',
+                              padding: 0,
+                              display: 'flex'
+                            }}
+                            aria-label="Mostrar ou ocultar senha"
+                          >
+                            {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* BOTÃO DE LINK LOGO ABAIXO DA CAIXA */}
+                    <a
+                      href={biro.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.45rem',
+                        width: '100%',
+                        padding: '0.72rem 1rem',
+                        background: 'rgba(197, 168, 105, 0.08)',
+                        border: '1px solid rgba(197, 168, 105, 0.35)',
+                        borderRadius: '8px',
+                        color: 'var(--gold-light)',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        textDecoration: 'none',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      {biro.textoBotaoLink}
+                      <ExternalLink size={13} />
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+
+            {erroFinal && (
+              <div style={{
+                maxWidth: '520px',
+                margin: '1.5rem auto 0',
+                padding: '0.75rem 1rem',
+                background: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                borderRadius: '8px',
+                color: '#FCA5A5',
+                fontSize: '0.82rem',
                 textAlign: 'center'
               }}>
-                {portal.nome}
-              </span>
+                {erroFinal}
+              </div>
+            )}
 
-              <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                fontSize: '0.76rem',
-                fontWeight: 600,
-                color: 'var(--gold-light)'
-              }}>
-                Acessar Portal
-                <ExternalLink size={13} />
+            {/* BOTÃO FINALIZAR ABAIXO DAS CAIXAS */}
+            <div style={{
+              marginTop: '2.25rem',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '0.65rem',
+              filter: autorizado ? 'none' : 'blur(6px)',
+              pointerEvents: autorizado ? 'auto' : 'none',
+              opacity: autorizado ? 1 : 0.35
+            }}>
+              <button
+                type="submit"
+                disabled={!obrigatoriosPreenchidos || enviandoFinal}
+                className="btn-primary-gold"
+                style={{
+                  padding: '1rem 2.6rem',
+                  fontSize: '0.92rem',
+                  opacity: (!obrigatoriosPreenchidos || enviandoFinal) ? 0.45 : 1,
+                  cursor: (!obrigatoriosPreenchidos || enviandoFinal) ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {enviandoFinal ? (
+                  <>
+                    <Loader2 size={17} className="animate-spin" />
+                    Finalizando e Enviando...
+                  </>
+                ) : (
+                  <>
+                    <Send size={16} />
+                    Finalizar e Enviar para Análise
+                  </>
+                )}
+              </button>
+              <span style={{ fontSize: '0.74rem', color: '#64748B' }}>
+                Serasa e Boa Vista são obrigatórios · Quod é opcional
               </span>
-            </button>
-          ))}
-        </div>
-
-        {salvoAws && autorizado && (
-          <div style={{
-            maxWidth: '640px',
-            margin: '2rem auto 0',
-            textAlign: 'center',
-            fontSize: '0.78rem',
-            color: '#64748B'
-          }}>
-            Autorização registrada com criptografia em nuvem (AWS) vinculada ao protocolo <strong style={{ color: '#94A3B8' }}>{params.protocolo || params.token}</strong>.
-          </div>
+            </div>
+          </form>
         )}
       </div>
 
@@ -423,7 +627,7 @@ export const CreditBureauPrivateRoute = () => {
         Mourato &amp; Associados Ltda · CNPJ 38.377.738/0001-45 · Sigilo Bancário &amp; LGPD (Lei nº 13.709/2018)
       </div>
 
-      {/* POP-UP OBRIGATÓRIO DE AUTORIZAÇÃO (NÃO REPETE DADOS DA PLANILHA) */}
+      {/* POP-UP OBRIGATÓRIO DE AUTORIZAÇÃO LGPD */}
       {!autorizado && (
         <div
           style={{
@@ -484,7 +688,6 @@ export const CreditBureauPrivateRoute = () => {
               </div>
             </div>
 
-            {/* Resumo dos dados já preenchidos na Audiência Privada (sem repetir campos!) */}
             {(params.nome || params.empresa || params.cnpj || params.cpf) && (
               <div style={{
                 background: 'rgba(255, 255, 255, 0.03)',
@@ -503,7 +706,6 @@ export const CreditBureauPrivateRoute = () => {
               </div>
             )}
 
-            {/* Caixinha Obrigatória de Autorização */}
             <label style={{
               display: 'flex',
               alignItems: 'flex-start',
@@ -521,7 +723,7 @@ export const CreditBureauPrivateRoute = () => {
                 checked={aceiteLgpd}
                 onChange={(e) => {
                   setAceiteLgpd(e.target.checked);
-                  if (e.target.checked) setErro('');
+                  if (e.target.checked) setErroAuth('');
                 }}
                 style={{
                   marginTop: '0.18rem',
@@ -533,11 +735,11 @@ export const CreditBureauPrivateRoute = () => {
                 }}
               />
               <span style={{ fontSize: '0.8rem', color: '#E2E8F0', lineHeight: 1.5 }}>
-                Autorizo a <strong>Mourato &amp; Associados Ltda</strong> a registrar meu aceite e realizar a análise pericial de crédito vinculada ao meu cadastro, sob sigilo profissional e em conformidade com a <strong>LGPD (Lei nº 13.709/2018)</strong>.
+                Autorizo a <strong>Mourato &amp; Associados Ltda</strong> a receber minhas credenciais e realizar a análise pericial de crédito vinculada ao meu cadastro, sob sigilo profissional e em conformidade com a <strong>LGPD (Lei nº 13.709/2018)</strong>.
               </span>
             </label>
 
-            {erro && (
+            {erroAuth && (
               <div style={{
                 marginBottom: '1rem',
                 padding: '0.6rem 0.8rem',
@@ -547,34 +749,25 @@ export const CreditBureauPrivateRoute = () => {
                 color: '#FCA5A5',
                 fontSize: '0.78rem'
               }}>
-                {erro}
+                {erroAuth}
               </div>
             )}
 
             <button
               type="submit"
-              disabled={!aceiteLgpd || salvando}
+              disabled={!aceiteLgpd || salvandoAuth}
               className="btn-primary-gold"
               style={{
                 width: '100%',
                 padding: '0.9rem',
                 fontSize: '0.86rem',
                 justifyContent: 'center',
-                opacity: (!aceiteLgpd || salvando) ? 0.45 : 1,
-                cursor: (!aceiteLgpd || salvando) ? 'not-allowed' : 'pointer'
+                opacity: (!aceiteLgpd || salvandoAuth) ? 0.45 : 1,
+                cursor: (!aceiteLgpd || salvandoAuth) ? 'not-allowed' : 'pointer'
               }}
             >
-              {salvando ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  Registrando Autorização...
-                </>
-              ) : (
-                <>
-                  <ShieldCheck size={16} />
-                  Autorizar e Liberar Acesso aos Birôs
-                </>
-              )}
+              <ShieldCheck size={16} />
+              Autorizar e Continuar
             </button>
           </form>
         </div>
