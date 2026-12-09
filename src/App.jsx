@@ -5,6 +5,7 @@ import { SpreadVsConsultoriaSpectrum } from './components/SpreadVsConsultoriaSpe
 import { SpreadOperationsModule } from './components/SpreadOperationsModule';
 import { ConsultingModule } from './components/ConsultingModule';
 import { CreditBureauSection } from './components/CreditBureauSection';
+import { CreditBureauPrivateRoute } from './components/CreditBureauPrivateRoute';
 import { InteractiveSimulator } from './components/InteractiveSimulator';
 import { GovernanceCompliance } from './components/GovernanceCompliance';
 import { AdvisoryOnboardingModal } from './components/AdvisoryOnboardingModal';
@@ -181,7 +182,7 @@ export function App() {
 
   // ROTA SUPLENTE PRIVADA DE ALTA SEGURANÇA: Acesso aos Birôs somente via link autorizado pela Mica (/acesso-biros)
   if (isPrivateBirosRoute) {
-    return <CreditBureauSection />;
+    return <CreditBureauPrivateRoute />;
   }
 
   // ROTA DEDICADA DIRETA: Link oficial para o cliente no celular ou computador (/ficha-cadastral)
@@ -265,6 +266,12 @@ export function App() {
         {/* Practice II: Strategic Advisory & Consulting */}
         <ConsultingModule 
           onOpenContact={() => setIsContactOpen(true)}
+        />
+
+        {/* Practice III: Birôs de Crédito & Reabilitação de Rating (Institucional Público - sem botões de login) */}
+        <CreditBureauSection 
+          onOpenContact={() => setIsContactOpen(true)}
+          onOpenOnboarding={() => handleOpenOnboarding('native')}
         />
 
         {/* Interactive Financial Simulator */}
