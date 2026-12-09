@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   ShieldCheck, 
   CheckCircle2, 
@@ -10,7 +10,9 @@ import {
   TrendingUp, 
   Percent, 
   Landmark, 
-  Lock 
+  Lock,
+  ExternalLink,
+  Send
 } from 'lucide-react';
 import { useInView } from '../hooks/useInView';
 
@@ -19,6 +21,72 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
   const [institutionsRef, institutionsInView] = useInView({ threshold: 0 });
   const [advantagesRef, advantagesInView] = useInView({ threshold: 0 });
   const [legalRef, legalInView] = useInView({ threshold: 0 });
+
+  const [coletaForm, setColetaForm] = useState({
+    nomeRazao: '',
+    documento: '',
+    whatsapp: '',
+    email: '',
+    serasaLogin: '',
+    serasaSenha: '',
+    boaVistaLogin: '',
+    boaVistaSenha: '',
+    quodLogin: '',
+    quodSenha: '',
+    aceiteLgpd: false,
+  });
+  const [coletaStatus, setColetaStatus] = useState({ type: '', msg: '' });
+  const [enviandoColeta, setEnviandoColeta] = useState(false);
+
+  const handleSubmitColetaBiros = async (e) => {
+    e.preventDefault();
+    if (!coletaForm.nomeRazao.trim() || !coletaForm.documento.trim() || !coletaForm.whatsapp.trim()) {
+      setColetaStatus({ type: 'error', msg: 'Preencha Nome/Razão Social, CPF/CNPJ e WhatsApp.' });
+      return;
+    }
+    if (!coletaForm.aceiteLgpd) {
+      setColetaStatus({ type: 'error', msg: 'É obrigatório marcar o Termo de Autorização LGPD para prosseguir.' });
+      return;
+    }
+    setEnviandoColeta(true);
+    setColetaStatus({ type: '', msg: '' });
+    try {
+      const res = await fetch('http://127.0.0.1:9000/api/onboarding/biros', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(coletaForm),
+      });
+      if (res.ok) {
+        setColetaStatus({
+          type: 'ok',
+          msg: '✅ Dados recebidos e gravados automaticamente na planilha/base segura da Mourato & Associados! Nossa equipe iniciará a auditoria.',
+        });
+        setColetaForm({
+          nomeRazao: '', documento: '', whatsapp: '', email: '',
+          serasaLogin: '', serasaSenha: '', boaVistaLogin: '', boaVistaSenha: '',
+          quodLogin: '', quodSenha: '', aceiteLgpd: false,
+        });
+      } else {
+        throw new Error('Servidor local indisponível');
+      }
+    } catch (_) {
+      const resumoWa = encodeURIComponent(
+        `Olá Mourato & Associados! Enviei meu cadastro de Birôs de Crédito (LGPD autorizado):\n` +
+        `• Nome/Empresa: ${coletaForm.nomeRazao}\n` +
+        `• CPF/CNPJ: ${coletaForm.documento}\n` +
+        `• WhatsApp: ${coletaForm.whatsapp}\n` +
+        `• E-mail: ${coletaForm.email || '-'}\n` +
+        `• Portais informados: ${[coletaForm.serasaLogin && 'Serasa', coletaForm.boaVistaLogin && 'Boa Vista', coletaForm.quodLogin && 'Quod'].filter(Boolean).join(', ') || 'A definir na auditoria'}`
+      );
+      window.open(`https://wa.me/5511978990034?text=${resumoWa}`, '_blank');
+      setColetaStatus({
+        type: 'ok',
+        msg: '✅ Solicitação preparada! Abrimos o WhatsApp oficial da Mourato & Associados para envio seguro com protocolo de atendimento.',
+      });
+    } finally {
+      setEnviandoColeta(false);
+    }
+  };
 
   const institutions = [
     {
@@ -259,6 +327,176 @@ export const CreditBureauSection = ({ onOpenContact, onOpenOnboarding }) => {
               </div>
             ))}
           </div>
+        </div>
+
+        {/* 4. Onboarding Guiado & Coleta Segura de Birôs (LGPD) */}
+        <div style={{
+          background: 'rgba(11, 15, 25, 0.85)',
+          border: '1px solid rgba(197, 168, 105, 0.35)',
+          borderRadius: '12px',
+          padding: '2rem',
+          marginBottom: '2.5rem'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
+            <Lock size={18} color="var(--gold-primary)" />
+            <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700, margin: 0 }}>
+              Cadastro Guiado nos Birôs &amp; Envio Seguro para Auditoria (LGPD)
+            </h3>
+          </div>
+          <p style={{ color: '#94A3B8', fontSize: '0.88rem', lineHeight: 1.6, marginBottom: '1.25rem' }}>
+            <strong style={{ color: '#E2E8F0' }}>Passo 1:</strong> Acesse os portais oficiais abaixo para criar ou confirmar sua conta.{' '}
+            <strong style={{ color: '#E2E8F0' }}>Passo 2:</strong> Preencha seus dados no formulário seguro abaixo com aceite LGPD para integração automática na nossa mesa pericial.
+          </p>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
+            {[
+              { label: 'Serasa Oficial', url: 'https://www.serasa.com.br/entrar' },
+              { label: 'Boa Vista Consumidor Positivo', url: 'https://www.consumidorpositivo.com.br/' },
+              { label: 'Quod Consumidor', url: 'https://consumidor.quod.com.br/' },
+              { label: 'Banco Central (Registrato)', url: 'https://registrato.bcb.gov.br/' },
+            ].map((portal) => (
+              <a
+                key={portal.label}
+                href={portal.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.55rem 1rem',
+                  borderRadius: '8px',
+                  background: 'rgba(197, 168, 105, 0.12)',
+                  border: '1px solid rgba(197, 168, 105, 0.35)',
+                  color: '#FDE68A',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  textDecoration: 'none'
+                }}
+              >
+                {portal.label} <ExternalLink size={13} />
+              </a>
+            ))}
+          </div>
+
+          <form onSubmit={handleSubmitColetaBiros} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div className="grid-2" style={{ gap: '0.9rem' }}>
+              <input
+                type="text"
+                placeholder="Nome Completo ou Razão Social *"
+                value={coletaForm.nomeRazao}
+                onChange={(e) => setColetaForm({ ...coletaForm, nomeRazao: e.target.value })}
+                style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.88rem' }}
+              />
+              <input
+                type="text"
+                placeholder="CPF ou CNPJ *"
+                value={coletaForm.documento}
+                onChange={(e) => setColetaForm({ ...coletaForm, documento: e.target.value })}
+                style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.88rem' }}
+              />
+              <input
+                type="text"
+                placeholder="WhatsApp (com DDD) *"
+                value={coletaForm.whatsapp}
+                onChange={(e) => setColetaForm({ ...coletaForm, whatsapp: e.target.value })}
+                style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.88rem' }}
+              />
+              <input
+                type="email"
+                placeholder="E-mail Principal"
+                value={coletaForm.email}
+                onChange={(e) => setColetaForm({ ...coletaForm, email: e.target.value })}
+                style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.88rem' }}
+              />
+            </div>
+
+            <div style={{ fontSize: '0.78rem', color: '#94A3B8', fontWeight: 600, marginTop: '0.25rem' }}>
+              Acessos Autorizados para Conferência Pericial (opcional — se preferir, envie os PDFs diretamente após o contato):
+            </div>
+            <div className="grid-2" style={{ gap: '0.75rem' }}>
+              <input
+                type="text"
+                placeholder="Serasa — Login/CPF"
+                value={coletaForm.serasaLogin}
+                onChange={(e) => setColetaForm({ ...coletaForm, serasaLogin: e.target.value })}
+                style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.84rem' }}
+              />
+              <input
+                type="password"
+                placeholder="Serasa — Senha de consulta"
+                value={coletaForm.serasaSenha}
+                onChange={(e) => setColetaForm({ ...coletaForm, serasaSenha: e.target.value })}
+                style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.84rem' }}
+              />
+              <input
+                type="text"
+                placeholder="Boa Vista — Login/CPF"
+                value={coletaForm.boaVistaLogin}
+                onChange={(e) => setColetaForm({ ...coletaForm, boaVistaLogin: e.target.value })}
+                style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.84rem' }}
+              />
+              <input
+                type="password"
+                placeholder="Boa Vista — Senha de consulta"
+                value={coletaForm.boaVistaSenha}
+                onChange={(e) => setColetaForm({ ...coletaForm, boaVistaSenha: e.target.value })}
+                style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.84rem' }}
+              />
+              <input
+                type="text"
+                placeholder="Quod — Login/CPF"
+                value={coletaForm.quodLogin}
+                onChange={(e) => setColetaForm({ ...coletaForm, quodLogin: e.target.value })}
+                style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.84rem' }}
+              />
+              <input
+                type="password"
+                placeholder="Quod — Senha de consulta"
+                value={coletaForm.quodSenha}
+                onChange={(e) => setColetaForm({ ...coletaForm, quodSenha: e.target.value })}
+                style={{ padding: '0.65rem 0.85rem', borderRadius: '8px', background: '#0F172A', border: '1px solid #334155', color: '#FFFFFF', fontSize: '0.84rem' }}
+              />
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.82rem', color: '#CBD5E1', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={coletaForm.aceiteLgpd}
+                onChange={(e) => setColetaForm({ ...coletaForm, aceiteLgpd: e.target.checked })}
+                style={{ marginTop: '3px' }}
+              />
+              <span>
+                Autorizo a <strong>Mourato &amp; Associados Ltda (CNPJ 38.377.738/0001-45)</strong> a tratar os dados informados exclusivamente para fins de diagnóstico de crédito e auditoria cadastral, nos termos da <strong>LGPD (Lei nº 13.709/2018)</strong>.
+              </span>
+            </label>
+
+            {coletaStatus.msg && (
+              <div style={{
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                background: coletaStatus.type === 'ok' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                border: `1px solid ${coletaStatus.type === 'ok' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+                color: coletaStatus.type === 'ok' ? '#6EE7B7' : '#FCA5A5'
+              }}>
+                {coletaStatus.msg}
+              </div>
+            )}
+
+            <div>
+              <button
+                type="submit"
+                disabled={enviandoColeta}
+                className="btn-primary-gold"
+                style={{ padding: '0.8rem 1.8rem', fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <Send size={14} />
+                {enviandoColeta ? 'Enviando com Sigilo...' : 'Enviar Cadastro para Auditoria Automática'}
+              </button>
+            </div>
+          </form>
         </div>
 
         {/* Rodapé da Seção com Ações Elegantes */}

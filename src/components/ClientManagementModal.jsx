@@ -726,9 +726,10 @@ export const ClientManagementModal = ({ isOpen, onClose, initialView = 'leads' }
     charadaOnline: false,
     charadaUiOnline: false,
     charadaEngineOnline: false,
+    monitorNfeOnline: false,
   });
   const [launchingTool, setLaunchingTool] = useState('');
-  const [toolFrameKeys, setToolFrameKeys] = useState({ flix: 1, charada: 1 });
+  const [toolFrameKeys, setToolFrameKeys] = useState({ flix: 1, charada: 1, monitor_nfe: 1 });
 
   const fetchToolsStatus = async () => {
     try {
@@ -741,6 +742,7 @@ export const ClientManagementModal = ({ isOpen, onClose, initialView = 'leads' }
           charadaOnline: Boolean(d?.charada?.online),
           charadaUiOnline: Boolean(d?.charada?.ui_online),
           charadaEngineOnline: Boolean(d?.charada?.engine_online),
+          monitorNfeOnline: Boolean(d?.monitor_nfe?.online),
         });
         return d;
       }
@@ -751,7 +753,11 @@ export const ClientManagementModal = ({ isOpen, onClose, initialView = 'leads' }
   };
 
   const handleLaunchExecutableTool = async (tool, openNewTab = false) => {
-    const viewTarget = tool === 'flix' ? 'mao_obra' : 'charada_pdf';
+    const viewMap = { flix: 'mao_obra', charada: 'charada_pdf', monitor_nfe: 'monitor_nfe' };
+    const labelMap = { flix: 'Flix Studio', charada: 'Editor de PDF', monitor_nfe: 'Consulta de NF-e' };
+    const fallbackUrlMap = { flix: 'http://127.0.0.1:8765', charada: 'http://127.0.0.1:5173', monitor_nfe: 'http://127.0.0.1:8800' };
+    const viewTarget = viewMap[tool] || 'charada_pdf';
+    const label = labelMap[tool] || tool;
     setActiveView(viewTarget);
     setSelectedClient(null);
     setSidebarOpen(false);
@@ -765,20 +771,16 @@ export const ClientManagementModal = ({ isOpen, onClose, initialView = 'leads' }
         if (openNewTab) {
           window.open(data.url, '_blank');
         }
-        showToast(
-          `✅ ${tool === 'flix' ? 'Flix Studio' : 'Charada.PDF'} Ativo`,
-          data.message || `Rodando em ${data.url}`
-        );
+        showToast(`✅ ${label} Ativo`, data.message || `Rodando em ${data.url}`);
       } else {
-        showToast(
-          `⚠️ Falha ao iniciar ${tool === 'flix' ? 'Flix Studio' : 'Charada.PDF'}`,
-          data?.message || data?.detail || 'Verifique o servidor local na porta 9000.'
-        );
+        if (openNewTab) window.open(fallbackUrlMap[tool], '_blank');
+        showToast(`⚠️ Falha ao iniciar ${label}`, data?.message || data?.detail || 'Verifique o servidor local na porta 9000.');
       }
     } catch (_) {
+      if (openNewTab) window.open(fallbackUrlMap[tool], '_blank');
       showToast(
         '⚠️ Orquestrador Alfred (9000) Offline',
-        `Inicie o Alfred (porta 9000) ou execute diretamente C:\\Teia de arranha\\${tool === 'flix' ? 'Flix_Studio.exe' : 'Charada_PDF.exe'}.`
+        `Inicie o serviço local ou acesse diretamente ${fallbackUrlMap[tool]}.`
       );
     } finally {
       setLaunchingTool('');
@@ -3914,81 +3916,7 @@ Website: https://www.mouratoassociados.com.br`;
               </span>
             </button>
 
-            {/* 3. CIO EXECUTIVO */}
-            <button
-              onClick={() => { setActiveView('alfred_cio'); setSelectedClient(null); setSidebarOpen(false); }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0.85rem 1rem',
-                borderRadius: '8px',
-                background: (activeView === 'cio_executivo' || activeView === 'alfred_cio') ? 'rgba(197, 168, 105, 0.24)' : 'rgba(11, 15, 23, 0.7)',
-                border: (activeView === 'cio_executivo' || activeView === 'alfred_cio') ? '2.5px solid #C5A869' : '2px solid rgba(255, 255, 255, 0.18)',
-                boxShadow: (activeView === 'cio_executivo' || activeView === 'alfred_cio') ? '0 0 18px rgba(197, 168, 105, 0.4), inset 0 0 10px rgba(197, 168, 105, 0.15)' : '0 2px 6px rgba(0,0,0,0.3)',
-                color: (activeView === 'cio_executivo' || activeView === 'alfred_cio') ? '#FFFFFF' : '#CBD5E1',
-                cursor: 'pointer',
-                textAlign: 'center',
-                transition: 'all 0.2s',
-                minHeight: '62px',
-                width: '100%',
-                position: 'relative'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
-                <Bot size={16} color={(activeView === 'cio_executivo' || activeView === 'alfred_cio') ? '#C5A869' : '#C5A869'} />
-                <span style={{ fontWeight: 800, fontSize: '0.86rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  CIO EXECUTIVO
-                </span>
-              </div>
-              <div style={{ fontSize: '0.64rem', color: (activeView === 'cio_executivo' || activeView === 'alfred_cio') ? '#C5A869' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
-                ⭐ Alfred • Livre Acesso Global
-              </div>
-              <span style={{
-                position: 'absolute', top: '6px', right: '8px',
-                fontSize: '0.62rem', padding: '0.1rem 0.45rem', borderRadius: '9999px',
-                background: 'rgba(16, 185, 129, 0.25)', border: '1px solid rgba(16, 185, 129, 0.4)',
-                color: '#34D399', fontWeight: 700
-              }}>
-                9000
-              </span>
-            </button>
-
-            {/* 4. SECRETÁRIA EXECUTIVA (Clique) */}
-            <button
-              onClick={() => { setActiveView('secretaria_executiva'); setSelectedClient(null); setSidebarOpen(false); }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0.85rem 1rem',
-                borderRadius: '8px',
-                background: activeView === 'secretaria_executiva' ? 'rgba(197, 168, 105, 0.2)' : 'rgba(11, 15, 23, 0.7)',
-                border: activeView === 'secretaria_executiva' ? '2.5px solid #C5A869' : '2px solid rgba(255, 255, 255, 0.18)',
-                boxShadow: activeView === 'secretaria_executiva' ? '0 0 16px rgba(197, 168, 105, 0.35), inset 0 0 10px rgba(197, 168, 105, 0.12)' : '0 2px 6px rgba(0,0,0,0.3)',
-                color: activeView === 'secretaria_executiva' ? '#FFFFFF' : '#CBD5E1',
-                cursor: 'pointer',
-                textAlign: 'center',
-                transition: 'all 0.2s',
-                minHeight: '62px',
-                width: '100%',
-                position: 'relative'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
-                <ShieldCheck size={16} color={activeView === 'secretaria_executiva' ? '#C5A869' : '#94A3B8'} />
-                <span style={{ fontWeight: 800, fontSize: '0.84rem', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
-                  SECRETÁRIA EXECUTIVA (Clique)
-                </span>
-              </div>
-              <div style={{ fontSize: '0.64rem', color: activeView === 'secretaria_executiva' ? '#C5A869' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
-                📁 Pastas PJ &amp; PF • Mica Radar CNDs
-              </div>
-            </button>
-
-            {/* 5. CHARADA.PDF — EXECUTÁVEL (SUBSTITUI AGENDAR CONSULTAS SEM USO PRÁTICO) */}
+            {/* 3. EDITOR DE PDF (CHARADA.PDF — PORTA 5173 + 5174) */}
             <button
               onClick={() => handleLaunchExecutableTool('charada', false)}
               style={{
@@ -4013,11 +3941,11 @@ Website: https://www.mouratoassociados.com.br`;
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
                 <FileText size={16} color={activeView === 'charada_pdf' ? '#34D399' : '#10B981'} />
                 <span style={{ fontWeight: 800, fontSize: '0.86rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  {launchingTool === 'charada' ? 'INICIANDO CHARADA...' : 'CHARADA.PDF'}
+                  {launchingTool === 'charada' ? 'INICIANDO EDITOR...' : 'EDITOR DE PDF'}
                 </span>
               </div>
               <div style={{ fontSize: '0.64rem', color: activeView === 'charada_pdf' ? '#6EE7B7' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
-                ⚡ Executável • Editor Cirúrgico (5173 + 5174)
+                ⚡ Editor Cirúrgico • Charada.PDF (5173)
               </div>
               <span style={{
                 position: 'absolute', top: '6px', right: '8px',
@@ -4027,6 +3955,48 @@ Website: https://www.mouratoassociados.com.br`;
                 color: toolsStatus.charadaOnline ? '#34D399' : '#94A3B8', fontWeight: 700
               }}>
                 {toolsStatus.charadaOnline ? 'ON' : '5173'}
+              </span>
+            </button>
+
+            {/* 4. CONSULTA DE NF-e (MONITOR NF-e SEFAZ — PORTA 8800) */}
+            <button
+              onClick={() => handleLaunchExecutableTool('monitor_nfe', false)}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0.85rem 1rem',
+                borderRadius: '8px',
+                background: activeView === 'monitor_nfe' ? 'rgba(197, 168, 105, 0.24)' : 'rgba(11, 15, 23, 0.7)',
+                border: activeView === 'monitor_nfe' ? '2.5px solid #C5A869' : '2px solid rgba(255, 255, 255, 0.18)',
+                boxShadow: activeView === 'monitor_nfe' ? '0 0 18px rgba(197, 168, 105, 0.4), inset 0 0 10px rgba(197, 168, 105, 0.15)' : '0 2px 6px rgba(0,0,0,0.3)',
+                color: activeView === 'monitor_nfe' ? '#FFFFFF' : '#CBD5E1',
+                cursor: 'pointer',
+                textAlign: 'center',
+                transition: 'all 0.2s',
+                minHeight: '62px',
+                width: '100%',
+                position: 'relative'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
+                <ShieldCheck size={16} color="#C5A869" />
+                <span style={{ fontWeight: 800, fontSize: '0.86rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                  {launchingTool === 'monitor_nfe' ? 'INICIANDO NF-e...' : 'CONSULTA DE NF-e'}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.64rem', color: activeView === 'monitor_nfe' ? '#FDE68A' : '#64748B', marginTop: '0.2rem', fontWeight: 600 }}>
+                🧾 SEFAZ Nacional • DANFE &amp; Manifestação (8800)
+              </div>
+              <span style={{
+                position: 'absolute', top: '6px', right: '8px',
+                fontSize: '0.62rem', padding: '0.1rem 0.45rem', borderRadius: '9999px',
+                background: toolsStatus.monitorNfeOnline ? 'rgba(16, 185, 129, 0.25)' : 'rgba(197, 168, 105, 0.22)',
+                border: toolsStatus.monitorNfeOnline ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid rgba(197, 168, 105, 0.45)',
+                color: toolsStatus.monitorNfeOnline ? '#34D399' : '#C5A869', fontWeight: 700
+              }}>
+                {toolsStatus.monitorNfeOnline ? 'ON' : '8800'}
               </span>
             </button>
 
@@ -4275,7 +4245,8 @@ Website: https://www.mouratoassociados.com.br`;
                 {(activeView === 'clients_list' || activeView === 'clients_new' || activeView === 'bureau_scores') && 'CLIENTES'}
                 {(activeView === 'cio_executivo' || activeView === 'alfred_cio') && 'CIO EXECUTIVO'}
                 {activeView === 'secretaria_executiva' && 'SECRETÁRIA EXECUTIVA — MICA'}
-                {activeView === 'charada_pdf' && 'CHARADA.PDF — EDITOR CIRÚRGICO'}
+                {activeView === 'charada_pdf' && 'EDITOR DE PDF — CHARADA.PDF'}
+                {activeView === 'monitor_nfe' && 'CONSULTA DE NF-e — MONITOR SEFAZ'}
                 {activeView === 'mao_obra' && 'FLIX STUDIO — CONTÁBIL & BALANÇOS'}
                 {activeView === 'appointments' && 'Novos Agendamentos'}
                 {activeView === 'expenses' && 'Despesas da Empresa'}
@@ -7349,7 +7320,81 @@ Website: https://www.mouratoassociados.com.br`;
                 <iframe
                   key={`charada-frame-${toolFrameKeys.charada}`}
                   src="http://127.0.0.1:5173"
-                  title="Charada.PDF Editor Cirúrgico"
+                  title="Editor de PDF — Charada.PDF"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    minHeight: '720px',
+                    border: 'none'
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* MÓDULO EXECUTÁVEL: CONSULTA DE NF-e (PORTA 8800)         */}
+          {/* ======================================================== */}
+          {activeView === 'monitor_nfe' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%', minHeight: '78vh' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '1rem 1.5rem', background: 'linear-gradient(135deg, rgba(197, 168, 105, 0.16), rgba(11, 15, 23, 0.95))',
+                border: '1px solid rgba(197, 168, 105, 0.45)', borderRadius: '14px', flexWrap: 'wrap', gap: '1rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius: '50%', border: '2px solid #C5A869',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0B0F19',
+                    boxShadow: '0 0 12px rgba(197, 168, 105, 0.4)'
+                  }}>
+                    <ShieldCheck size={22} color="#C5A869" />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      CONSULTA DE NF-e — MONITOR SEFAZ NACIONAL
+                      <span style={{
+                        color: toolsStatus.monitorNfeOnline ? '#34D399' : '#FBBF24',
+                        fontSize: '0.74rem', fontWeight: 700, padding: '2px 8px', borderRadius: '4px',
+                        background: toolsStatus.monitorNfeOnline ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'
+                      }}>
+                        {launchingTool === 'monitor_nfe' ? '● INICIANDO MONITOR...' : (toolsStatus.monitorNfeOnline ? '● ONLINE (PORTA 8800)' : '○ CLIQUE PARA INICIAR (8800)')}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '2px' }}>
+                      NF-e Recebidas &amp; Emitidas • Filtro por Data • DANFE • Certificados da Máquina • Pasta: <b style={{ color: '#E2E8F0' }}>C:\Teia de arranha\MonitorNFe_Linux</b>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <button
+                    onClick={() => handleLaunchExecutableTool('monitor_nfe', true)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '0.45rem',
+                      padding: '0.6rem 1.15rem', background: 'linear-gradient(135deg, #C5A869, #9A7B3E)',
+                      border: 'none', borderRadius: '8px', color: '#0B0F19',
+                      fontSize: '0.82rem', fontWeight: 800, cursor: 'pointer',
+                      boxShadow: '0 4px 14px rgba(197, 168, 105, 0.35)'
+                    }}
+                  >
+                    <ExternalLink size={15} /> Abrir Consulta de NF-e (Nova Aba)
+                  </button>
+                </div>
+              </div>
+
+              <div style={{
+                flex: 1,
+                minHeight: '720px',
+                background: '#070A10',
+                border: '1px solid rgba(197, 168, 105, 0.35)',
+                borderRadius: '16px',
+                overflow: 'hidden',
+                boxShadow: '0 12px 40px rgba(0, 0, 0, 0.6)'
+              }}>
+                <iframe
+                  key={`nfe-frame-${toolFrameKeys.monitor_nfe}`}
+                  src="http://127.0.0.1:8800"
+                  title="Monitor NF-e SEFAZ"
                   style={{
                     width: '100%',
                     height: '100%',
