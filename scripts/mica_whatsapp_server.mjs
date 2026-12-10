@@ -486,7 +486,7 @@ async function processBirosFinalizado(pacote, awsLeadId = '') {
         }
       } catch (_) {}
 
-      setClientStage(clientJid, clientDigits, 'DONE');
+      setClientStage(clientJid, clientDigits, 'AGUARDANDO_PLANILHA');
 
       const msgFinalizacaoCliente =
 `✅ *Recebemos seus acessos dos birôs com sucesso, ${nome}!*
@@ -495,45 +495,19 @@ async function processBirosFinalizado(pacote, awsLeadId = '') {
 🏢 *Empresa:* ${empresa}
 🔐 *Status:* Dados iniciais e credenciais (*Serasa e Boa Vista*) já importados automaticamente para a sua planilha!
 
-Para concluir esta etapa, clique no botão abaixo e preencha a sua *Planilha Oficial de Cadastro*:
+Para concluir o seu cadastro, clique no botão abaixo e preencha a sua *Planilha Oficial de Cadastro*:
 
 👉 *[ PREENCHER PLANILHA DE CADASTRO ]*
 ${linkPlanilha}
 
-Assim que finalizar a planilha, nossa equipe inicia imediatamente a auditoria pericial.
-_Atendimento concluído nesta etapa — Mica | Mourato & Associados Ltda_`;
+_Aguardo o envio da planilha para finalizar seu atendimento — Mica | Mourato & Associados Ltda_`;
 
       await sock.sendMessage(clientJid, { text: msgFinalizacaoCliente });
       clientSent = true;
-      writeMicaLog(`🎉 [BIROS FINALIZADO -> PLANILHA ENVIADA] Link da Planilha entregue no WhatsApp de ${clientDigits} (${proto})!`);
+      writeMicaLog(`🎉 [BIROS FINALIZADO -> PLANILHA ENVIADA] Link da Planilha entregue no WhatsApp de ${clientDigits} (${proto}). Aguardando preenchimento da planilha.`);
     } catch (errCli) {
       writeMicaLog(`⚠️ [BIROS FINALIZADO] Falha ao enviar planilha para cliente ${clientDigits}: ${errCli.message}`);
     }
-
-    // 5. Notifica o Diretor Mourato no WhatsApp
-    try {
-      let dirJid = `${DIRECTOR_PHONE}@s.whatsapp.net`;
-      try {
-        const checkDir = await sock.onWhatsApp(DIRECTOR_PHONE);
-        if (Array.isArray(checkDir) && checkDir[0]?.exists && checkDir[0]?.jid) {
-          dirJid = checkDir[0].jid;
-        }
-      } catch (_) {}
-
-      await sock.sendMessage(dirJid, {
-        text:
-`🔐 *[MICA — BIRÔS FINALIZADOS & PLANILHA ENVIADA]*
-
-👤 *Cliente:* ${nome}
-🏢 *Empresa:* ${empresa}
-📋 *Protocolo:* ${proto}
-✅ *Serasa:* ${creds.serasaLogin ? 'Informado' : 'Pendente'}
-✅ *Boa Vista:* ${creds.boaVistaLogin ? 'Informado' : 'Pendente'}
-🔹 *Quod:* ${creds.quodLogin ? 'Informado' : 'Não informado (opcional)'}
-
-📥 Senhas e dados iniciais já importados. Botão da Planilha enviado no WhatsApp do cliente.`
-      });
-    } catch (_) {}
   }
 
   if (awsLeadId) {
@@ -566,12 +540,71 @@ async function pollAwsLeadsQueue() {
               continue;
             }
 
-            // Anti-eco: ignora eventos simples de aceite LGPD/clique e conclusão de planilha (evita mensagens extras)
-            if (
-              lead.tipo === 'autorizacao_biros_lgpd' ||
-              lead.tipo === 'acesso_portal_biro' ||
-              lead.pratica === 'onboarding_ficha'
-            ) {
+            // Anti-eco: ignora eventos simples de aceite LGPD/clique
+            if (lead.tipo === 'autorizacao_biros_lgpd' || lead.tipo === 'acesso_portal_biro') {
+              notifiedIds.add(leadId);
+              saveNotifiedCache();
+              continue;
+            }
+
+            // Detecta PLANILHA CONCLUÍDA vinda da AWS (pratica === 'onboarding_ficha') -> Salva em Novo Cliente e Finaliza Atendimento!
+            if (lead.pratica === 'onboarding_ficha') {
+              let fichaMeta = {};
+              try { fichaMeta = typeof lead.contexto === 'string' ? JSON.parse(lead.contexto) : (lead.contexto || {}); } catch (_) {}
+              const fProto = fichaMeta.protocolo || lead.protocolo || `MA-${String(leadId).slice(0, 8).toUpperCase()}`;
+              const fNome = (lead.nome || 'Cliente').trim();
+              const fEmpresa = (lead.empresa || 'Empresa').trim();
+              let fTel = String(lead.telefone || '').replace(/\D/g, '');
+              if (fTel.length >= 10 && !fTel.startsWith('55')) fTel = '55' + fTel;
+
+              // 1. Salva oficialmente na base de Novos Clientes da Teia
+              try {
+                saveApprovedLeadToTeia({
+                  id: leadId,
+                  nome: fNome,
+                  empresa: fEmpresa,
+                  cnpj: fichaMeta.cnpj || lead.cnpj || '',
+                  cpf: fichaMeta.cpf || lead.cpf || '',
+                  telefone: fTel,
+                  email: lead.email || '',
+                  protocolo: fProto
+                }, 'https://www.mouratoassociados.com.br/ficha-cadastral');
+              } catch (_) {}
+
+              // 2. Finaliza atendimento no WhatsApp do cliente
+              if (fTel.length >= 12) {
+                try {
+                  let cliJid = `${fTel}@s.whatsapp.net`;
+                  const chk = await sock.onWhatsApp(fTel).catch(() => null);
+                  if (Array.isArray(chk) && chk[0]?.exists && chk[0]?.jid) cliJid = chk[0].jid;
+                  setClientStage(cliJid, fTel, 'DONE');
+                  await sock.sendMessage(cliJid, {
+                    text:
+`🎉 *Cadastro concluído com sucesso, ${fNome}!*
+
+📋 *Protocolo:* ${fProto}
+🏢 *Empresa:* ${fEmpresa}
+✅ Sua planilha e documentos foram recebidos e salvos na nossa base oficial.
+
+Nossa equipe pericial já iniciou a análise completa do seu dossiê. Em breve retornaremos com o diagnóstico!
+_Mica — Mourato & Associados Ltda_`
+                  });
+                } catch (_) {}
+              }
+
+              // 3. Notifica a Diretoria (apenas se telefone do cliente for diferente do Diretor, evitando duplicar em teste)
+              if (DIRECTOR_PHONE && fTel !== DIRECTOR_PHONE) {
+                try {
+                  let dirJid = `${DIRECTOR_PHONE}@s.whatsapp.net`;
+                  const chkD = await sock.onWhatsApp(DIRECTOR_PHONE).catch(() => null);
+                  if (Array.isArray(chkD) && chkD[0]?.exists && chkD[0]?.jid) dirJid = chkD[0].jid;
+                  await sock.sendMessage(dirJid, {
+                    text: `📋 *[MICA — NOVO CLIENTE SALVO]*\n\n👤 *Cliente:* ${fNome}\n🏢 *Empresa:* ${fEmpresa}\n📋 *Protocolo:* ${fProto}\n✅ Planilha completa recebida e gravada na base oficial!`
+                  });
+                } catch (_) {}
+              }
+
+              writeMicaLog(`🎉 [PLANILHA RECEBIDA DA AWS] Novo cliente "${fEmpresa}" (${fProto}) salvo e atendimento finalizado!`);
               notifiedIds.add(leadId);
               saveNotifiedCache();
               continue;
