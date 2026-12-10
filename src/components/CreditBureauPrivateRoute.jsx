@@ -95,19 +95,40 @@ export const CreditBureauPrivateRoute = () => {
     const token = (sp.get('token') || sp.get('leadId') || '').trim();
     const nome = (sp.get('nome') || '').trim();
     const empresa = (sp.get('empresa') || '').trim();
-    const cnpj = (sp.get('cnpj') || '').trim();
-    const cpf = (sp.get('cpf') || '').trim();
+    let cnpj = (sp.get('cnpj') || '').trim();
+    let cpf = (sp.get('cpf') || '').trim();
     const telefone = (sp.get('telefone') || '').trim();
     const email = (sp.get('email') || '').trim();
 
+    // Fallback: se o CPF/CNPJ não veio na URL, recupera direto do 1º cadastro salvo no navegador
+    if (!cpf || !cnpj) {
+      try {
+        const savedLeads = JSON.parse(localStorage.getItem('mourato_leads_solicitacoes') || '[]');
+        const telClean = telefone.replace(/\D/g, '');
+        const matchLead = savedLeads.find((l) => {
+          const lTel = String(l.telefone || '').replace(/\D/g, '');
+          return (
+            (protocolo && l.protocolo === protocolo) ||
+            (email && l.email && l.email.toLowerCase() === email.toLowerCase()) ||
+            (telClean.length >= 8 && lTel.endsWith(telClean.slice(-8)))
+          );
+        }) || savedLeads[0];
+        if (matchLead) {
+          if (!cpf && matchLead.cpf) cpf = String(matchLead.cpf).trim();
+          if (!cnpj && matchLead.cnpj) cnpj = String(matchLead.cnpj).trim();
+        }
+      } catch (_) {}
+    }
+
     setParams({ protocolo, token, nome, empresa, cnpj, cpf, telefone, email });
 
-    // Importa automaticamente o CPF já informado no cadastro inicial para Serasa e Boa Vista
+    // Importa automaticamente o CPF do 1º cadastro como Login em TODOS os 3 birôs (Serasa, Boa Vista e Quod)
     if (cpf) {
       setCredenciais((prev) => ({
         ...prev,
         serasaLogin: prev.serasaLogin || cpf,
-        boaVistaLogin: prev.boaVistaLogin || cpf
+        boaVistaLogin: prev.boaVistaLogin || cpf,
+        quodLogin: prev.quodLogin || cpf
       }));
     }
 
@@ -493,13 +514,13 @@ export const CreditBureauPrivateRoute = () => {
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.73rem', color: '#94A3B8', marginBottom: '0.3rem' }}>
-                          Login (CPF ou E-mail){biro.obrigatorio ? ' *' : ''}
+                          Login (CPF){biro.obrigatorio ? ' *' : ''}
                         </label>
                         <input
                           type="text"
                           value={credenciais[loginKey]}
                           onChange={(e) => setCredenciais(prev => ({ ...prev, [loginKey]: e.target.value }))}
-                          placeholder="Digite seu login"
+                          placeholder="CPF do titular"
                           required={biro.obrigatorio}
                           style={fieldStyle}
                         />

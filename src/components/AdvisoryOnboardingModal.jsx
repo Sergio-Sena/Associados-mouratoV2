@@ -133,13 +133,22 @@ export const AdvisoryOnboardingModal = ({ isOpen, onClose }) => {
       const protocol = `MA-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
       setSubmittedProtocol(protocol);
 
+      const cleanCpf = sanitize(formData.cpf);
+      const cleanCnpj = sanitize(formData.cnpj);
+      const cleanCtx = sanitize(formData.contexto);
+      const ctxComDocs = [
+        cleanCtx,
+        cleanCpf ? `[CPF:${cleanCpf.replace(/\D/g, '')}]` : '',
+        cleanCnpj ? `[CNPJ:${cleanCnpj.replace(/\D/g, '')}]` : ''
+      ].filter(Boolean).join(' ');
+
       const leadPayload = {
         ...formData,
         empresa: sanitize(formData.empresa),
-        cnpj: sanitize(formData.cnpj),
+        cnpj: cleanCnpj,
         nome: sanitize(formData.nome),
-        cpf: sanitize(formData.cpf),
-        contexto: sanitize(formData.contexto),
+        cpf: cleanCpf,
+        contexto: ctxComDocs,
         id: 'lead-' + Date.now(),
         protocolo: protocol,
         status: 'novo',

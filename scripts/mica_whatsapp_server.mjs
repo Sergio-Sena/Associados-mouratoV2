@@ -1112,8 +1112,11 @@ async function connectToWhatsApp() {
           const leadToken = matchedLead.id || leadProto;
           const leadNome = (matchedLead.nome || pushName || 'Cliente').trim();
           const leadEmpresa = (matchedLead.empresa || '').trim();
-          const leadCnpj = (matchedLead.cnpj || '').trim();
-          const leadCpf = (matchedLead.cpf || '').trim();
+          const rawCtxLead = String(matchedLead.contexto || '');
+          const cnpjFromCtx = (rawCtxLead.match(/\[CNPJ:(\d{14})\]/) || [])[1] || '';
+          const cpfFromCtx = (rawCtxLead.match(/\[CPF:(\d{11})\]/) || [])[1] || '';
+          const leadCnpj = String(matchedLead.cnpj || cnpjFromCtx || '').trim();
+          const leadCpf = String(matchedLead.cpf || cpfFromCtx || '').trim();
           const leadEmail = (matchedLead.email || '').trim();
           const rawLeadTel = String(matchedLead.telefone || senderDigits || '').replace(/\D/g, '');
           const leadTel = (rawLeadTel.startsWith('55') && rawLeadTel.length >= 12) ? rawLeadTel.slice(2) : rawLeadTel;
