@@ -159,7 +159,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
             empresa: clientData.empresa?.razaoSocial || clientData.empresa?.razao_social || clientData.empresa || leadParams.empresa || 'Empresa em Onboarding',
             nome: clientName || clientData.titular?.nome || leadParams.nome || 'Cliente Cadastrado',
             email: clientData.contato?.email || clientData.email || leadParams.email || 'atendimento@mouratoassociados.com.br',
-            telefone: (clientData.contato?.celular || clientData.telefone || leadParams.telefone || '').replace(/\D/g, '') || '11914572275',
+            telefone: (clientData.contato?.celular || clientData.telefone || leadParams.telefone || '').replace(/\D/g, '') || '11927940902',
             cpf: (clientDoc || clientData.titular?.cpf || '').replace(/\D/g, ''),
             cnpj: (clientData.empresa?.cnpj || clientData.cnpj || '').replace(/\D/g, ''),
             pratica: 'cliente_novo',
@@ -181,7 +181,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
           }).catch(e => console.warn('Aviso sincronizacao AWS:', e.message));
         } catch (_) {}
 
-        // 1.2 Notifica a Mica para cadastrar e disparar para o WhatsApp (11 91457-2275)
+        // 1.2 Notifica a Mica para cadastrar e disparar para o WhatsApp (11 92794-0902)
         try {
           const payloadToSend = {
             nome: clientName,
@@ -190,7 +190,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
             cpf: clientDoc || clientData.titular?.cpf || '',
             protocolo: proto,
             codigoCliente: clientCodigo,
-            telefone: clientData.contato?.celular || clientData.telefone || leadParams.telefone || '11914572275',
+            telefone: clientData.contato?.celular || clientData.telefone || leadParams.telefone || '11927940902',
             email: clientData.contato?.email || clientData.email || leadParams.email || '',
             payload: savedRecord || clientData
           };
@@ -500,7 +500,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                     SECRETÁRIA EXECUTIVA MICA • ATENDIMENTO REAL
                   </div>
                   <div style={{ color: '#94A3B8', fontSize: '0.8rem' }}>
-                    Canal WhatsApp Integrado: (11) 91457-2275 • Protocolo: <strong style={{ color: '#F8FAFC' }}>{submissionSuccess.protocolo}</strong>
+                    Canal WhatsApp Integrado: (11) 92794-0902 • Protocolo: <strong style={{ color: '#F8FAFC' }}>{submissionSuccess.protocolo}</strong>
                   </div>
                 </div>
               </div>
@@ -581,7 +581,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                   Deseja falar diretamente no WhatsApp com a Mica?
                 </span>
                 <a
-                  href={`https://wa.me/5511914572275?text=${encodeURIComponent(`Olá Mica, sou o titular da empresa ${submissionSuccess.cliente || ''}. Meu protocolo oficial é ${submissionSuccess.protocolo}. Autorizo as consultas públicas da minha empresa.`)}`}
+                  href={`https://wa.me/5511927940902?text=${encodeURIComponent(`Olá Mica, sou o titular da empresa ${submissionSuccess.cliente || ''}. Meu protocolo oficial é ${submissionSuccess.protocolo}. Autorizo as consultas públicas da minha empresa.`)}`}
                   target="_blank"
                   rel="noreferrer"
                   style={{
@@ -598,7 +598,7 @@ export const FichaCadastralStandalone = ({ isFullPage = false, onClose = null })
                     boxShadow: '0 4px 14px rgba(37, 211, 102, 0.3)'
                   }}
                 >
-                  💬 Abrir WhatsApp da Mica (11 91457-2275)
+                  💬 Abrir WhatsApp da Mica (11 92794-0902)
                 </a>
               </div>
             </div>

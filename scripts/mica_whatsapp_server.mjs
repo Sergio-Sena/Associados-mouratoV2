@@ -17,8 +17,8 @@ const QUESTAO_HANDOFF_FILE = path.resolve(DATA_DIR, 'mica_questao_handoff.json')
 const LOG_FILE = path.resolve(DATA_DIR, 'mica_history.log');
 const ALFRED_CIO_URL = process.env.ALFRED_CIO_URL || 'http://127.0.0.1:9000';
 
-// Número da Mica conectado (WhatsApp Business):
-const MICA_OWN_PHONE = process.env.MICA_OWN_PHONE || '5511914572275';
+// Número da Mica conectado (WhatsApp Business definitivo):
+const MICA_OWN_PHONE = process.env.MICA_OWN_PHONE || '5511927940902';
 
 // Número do Diretor Mourato (recebe o Dossiê e Briefing oficial):
 const DIRECTOR_PHONE = '5511978990034';
@@ -751,7 +751,7 @@ Canal Oficial: (11) 97899-0034`;
     }
   }
 
-  // Notifica confirmação de volta para a Diretoria (5511914572275)
+  // Notifica confirmação de volta para a Diretoria (DIRECTOR_PHONE)
   const directorConfirmation = clientSent
     ? `✅ *[MICA — SOLICITAÇÃO APROVADA]*\n\nA solicitação de *${leadNome}* (${leadEmpresa}) foi aprovada com sucesso!\nO link oficial da ficha cadastral já foi enviado para o WhatsApp do cliente (+${leadTel}).\n\n📋 *Protocolo:* ${leadProto}`
     : `⚠️ *[MICA — SOLICITAÇÃO APROVADA]*\n\nA solicitação de *${leadNome}* (${leadEmpresa}) foi aprovada no sistema, porém não foi possível disparar mensagem automática para o WhatsApp (+${leadTel}).\nLink da Ficha:\n👉 ${linkFicha}`;
